@@ -6,6 +6,8 @@ local specs: { [string]: { [string]: () -> () } } = {
 	Format = require("./Format.spec"),
 	Economy = require("./Economy.spec"),
 	Odds = require("./Odds.spec"),
+	Chase = require("./Chase.spec"),
+	Config = require("./Config.spec"),
 }
 
 local passed, failed = 0, 0

@@ -25,8 +25,23 @@ local byId: { [RarityId]: RarityDef } = {
 return {
 	order = order,
 	byId = byId,
-	-- Rare and above get a rarity-coloured PointLight on display.
-	lightFromSortOrder = 3,
 	-- Epic and above bob, sparkle and are announced.
 	fancyFromSortOrder = 4,
+	-- How each rarity is presented on its pedestal. `lift` raises the item above the pad.
+	display = {
+		Common = { kind = "crate", lift = 0.8, color = "#8B5A2B" },
+		Uncommon = { kind = "glassCase", lift = 0.35, color = "#4CD964", glassTransparency = 0.75 },
+		Rare = { kind = "cushion", lift = 0.45, color = "#1E3A8A", spotHeight = 5, spotBrightness = 3 },
+		Epic = { kind = "floating", lift = 1.2, color = "#B36BFF" },
+		Legendary = {
+			kind = "golden",
+			lift = 1.3,
+			color = "#FFC83D",
+			beamHeight = 16,
+			beamWidth = 2.6,
+			orbitRadius = 1.6,
+			orbitSpeed = 90, -- degrees per second
+			humDistance = 30, -- studs; the hum is Sounds.legendaryHum
+		},
+	} :: { [string]: { [string]: any } },
 }

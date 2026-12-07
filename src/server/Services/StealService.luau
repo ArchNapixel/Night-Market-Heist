@@ -12,6 +12,8 @@ local Rarities = require(ReplicatedStorage.Shared.Config.Rarities)
 local Upgrades = require(ReplicatedStorage.Shared.Config.Upgrades)
 local StealConfig = require(ReplicatedStorage.Shared.Config.Steal)
 local MapConfig = require(ReplicatedStorage.Shared.Config.Map)
+local ChaseConfig = require(ReplicatedStorage.Shared.Config.Chase)
+local Sounds = require(ReplicatedStorage.Shared.Config.Sounds)
 local Economy = require(ReplicatedStorage.Shared.Util.Economy)
 local DataService = require(script.Parent.DataService)
 local MapService = require(script.Parent.MapService)
@@ -22,11 +24,13 @@ local LockService = require(script.Parent.LockService)
 local NotifyService = require(script.Parent.NotifyService)
 local Analytics = require(script.Parent.AnalyticsService)
 local RateLimiter = require(script.Parent.RateLimiter)
-local ItemModels = require(script.Parent.Parent.ItemModels)
+local ItemModels = require(ReplicatedStorage.Shared.ItemModels)
 
 type Stall = StallService.Stall
 
-type Carry = {
+export type Frame = { t: number, a: Vector3, b: Vector3? } -- thief, victim positions (replay)
+
+export type Carry = {
 	thief: Player,
 	victim: Player?, -- nil for NPC stalls
 	victimUserId: number, -- 0 for NPC stalls
@@ -40,15 +44,36 @@ type Carry = {
 	highlight: Highlight?,
 	tagPrompt: ProximityPrompt?,
 	humanoid: Humanoid?,
-	walkSpeed: number,
 	jumpPower: number,
 	jumpHeight: number,
 	connections: { RBXScriptConnection },
+	startedAt: number,
+	grappleUsed: boolean,
+	timeline: { Frame },
 }
 
 type Hold = { prompt: ProximityPrompt, time: number, ended: number? }
 
 local StealService = {}
+
+-- Higher layers (ChaseService, SummaryService) plug in here.
+StealService.hooks = {
+	-- Per-player grab time multiplier (revenge, comeback). 1 = normal.
+	grabMultiplier = nil :: ((player: Player, stall: Stall) -> number)?,
+}
+local startListeners: { (carry: Carry) -> () } = {}
+local deliverListeners: { (carry: Carry) -> () } = {}
+local catchListeners: { (carry: Carry, catcher: Player) -> () } = {}
+
+function StealService.onStarted(callback: (carry: Carry) -> ())
+	table.insert(startListeners, callback)
+end
+function StealService.onDelivered(callback: (carry: Carry) -> ())
+	table.insert(deliverListeners, callback)
+end
+function StealService.onCaught(callback: (carry: Carry, catcher: Player) -> ())
+	table.insert(catchListeners, callback)
+end
 
 local carries: { [Player]: Carry } = {}
 local holds: { [Player]: Hold } = {}
@@ -61,6 +86,20 @@ end
 
 function StealService.isCarrying(player: Player): boolean
 	return carries[player] ~= nil
+end
+
+function StealService.carryOf(player: Player): Carry?
+	return carries[player]
+end
+
+-- Every active carry, by thief. Read-only.
+function StealService.activeCarries(): { [Player]: Carry }
+	return carries
+end
+
+local function grabMultiplier(player: Player, stall: Stall): number
+	local hook = StealService.hooks.grabMultiplier
+	return if hook then hook(player, stall) else 1
 end
 
 local function setCooldown(player: Player, seconds: number)
@@ -80,6 +119,56 @@ local function fireState(player: Player?, payload: Types.StealStatePayload)
 	if player and player.Parent then
 		Net.re("StealState"):FireClient(player, payload)
 	end
+end
+
+local function moment(payload: Types.MomentPayload)
+	Net.re("Moment"):FireAllClients(payload)
+end
+
+-- Heist replay (3.7): the last few seconds of an Epic+ delivery or catch, to the people involved.
+local function sendReplay(carry: Carry, kind: string, extra: { Player })
+	local def = Items.byId[carry.itemId]
+	if not def or Rarities.byId[def.rarity].sortOrder < Rarities.fancyFromSortOrder or #carry.timeline < 2 then
+		return
+	end
+	local payload: Types.ReplayPayload = { kind = kind, itemId = carry.itemId, frames = carry.timeline }
+	local people = table.clone(extra)
+	table.insert(people, carry.thief)
+	if carry.victim then
+		table.insert(people, carry.victim)
+	end
+	local sent: { [Player]: boolean } = {}
+	for _, p in people do
+		if p.Parent and not sent[p] then
+			sent[p] = true
+			Net.re("Replay"):FireClient(p, payload)
+		end
+	end
+end
+
+-- Re-time every steal prompt in a stall (guard pet distracted or back).
+function StealService.refreshHoldTimes(stall: Stall)
+	for _, inst in stall.itemsFolder:GetDescendants() do
+		if inst:IsA("ProximityPrompt") and inst.Name == "StealPrompt" then
+			local rarity = Rarities.byId[inst:GetAttribute("Rarity") :: string]
+			if rarity then
+				inst.HoldDuration = rarity.grabTime * StallService.guardMultiplier(stall)
+				inst:SetAttribute("BaseHold", inst.HoldDuration)
+			end
+		end
+	end
+end
+
+-- Public grab state for every client's animations (cleared when the hold ends).
+local function setGrabbing(player: Player, stall: Stall?, slot: number?, rarity: string?, seconds: number?)
+	if not player.Parent then
+		return
+	end
+	player:SetAttribute("GrabStall", if stall then stall.index else nil)
+	player:SetAttribute("GrabSlot", slot)
+	player:SetAttribute("GrabRarity", rarity)
+	player:SetAttribute("GrabSeconds", seconds)
+	player:SetAttribute("GrabStartedAt", if stall then now() else nil)
 end
 
 -- Every rule from the design, checked on the server. Returns (ok, reason).
@@ -156,9 +245,16 @@ local function finish(carry: Carry)
 	if carry.tagPrompt then
 		carry.tagPrompt:Destroy()
 	end
+	local alarm = carry.stall.parts.register:FindFirstChild("StallAlarm")
+	local stillRobbed = false
+	for _, other in carries do
+		stillRobbed = stillRobbed or other.stall == carry.stall
+	end
+	if alarm and not stillRobbed then
+		alarm:Destroy()
+	end
 	local humanoid = carry.humanoid
 	if humanoid and humanoid.Parent then
-		humanoid.WalkSpeed = carry.walkSpeed
 		humanoid.JumpPower = carry.jumpPower
 		humanoid.JumpHeight = carry.jumpHeight
 	end
@@ -240,11 +336,12 @@ local function deliver(carry: Carry)
 	if thiefData.items[uid] then
 		uid = HttpService:GenerateGUID(false) -- never overwrite an existing item
 	end
-	InventoryService.addItem(thiefData, uid, {
+	local landedSlot = InventoryService.addItem(thiefData, uid, {
 		id = carry.itemId,
 		obtainedAt = os.time(),
 		source = if carry.isNpc then "npc" else "steal",
 	})
+	local thiefRoot = SecurityService.rootOf(thief)
 	thiefData.stats.steals += 1
 
 	finish(carry)
@@ -266,6 +363,16 @@ local function deliver(carry: Carry)
 	if victim then
 		NotifyService.notify(victim, "danger", `Your {def.name} was stolen`)
 	end
+	local own = StallService.ofPlayer(thief)
+	moment({
+		kind = "deliver",
+		userId = thief.UserId,
+		otherUserId = carry.victimUserId,
+		itemId = carry.itemId,
+		stallIndex = if own then own.index else nil,
+		slot = landedSlot,
+		position = if thiefRoot then thiefRoot.Position else nil,
+	})
 	fireState(thief, { role = "thief", state = "delivered", itemId = carry.itemId, otherUserId = carry.victimUserId })
 	fireState(victim, { role = "victim", state = "delivered", itemId = carry.itemId, otherUserId = thief.UserId })
 	if rarity.announce then
@@ -275,13 +382,18 @@ local function deliver(carry: Carry)
 			rarity.id
 		)
 	end
+	sendReplay(carry, "deliver", {})
+	for _, listener in deliverListeners do
+		task.spawn(listener, carry)
+	end
 	local value = Economy.sellValue(carry.itemId)
 	Analytics.economy(thief, "source", value, thiefData.coins, Analytics.Gameplay, "steal_" .. carry.itemId)
 	Analytics.custom(thief, if carry.isNpc then "StealDeliveredNpc" else "StealDelivered", value)
 end
 
+-- Anyone but the thief can tag (friends of the victim earn a bounty, ChaseService).
 local function tag(player: Player, carry: Carry)
-	if carries[carry.thief] ~= carry or player ~= carry.victim then
+	if carries[carry.thief] ~= carry or player == carry.thief then
 		return
 	end
 	local victimRoot = SecurityService.rootOf(player)
@@ -294,19 +406,46 @@ local function tag(player: Player, carry: Carry)
 		return
 	end
 	local thief = carry.thief
+	local caughtAt = thiefRoot.Position
 	finish(carry)
-	SecurityService.teleport(thief, MapService.plazaSpawn.CFrame + Vector3.new(0, 3, 0))
 	setCooldown(thief, StealConfig.cooldownAfterCaught)
+	moment({
+		kind = "catch",
+		userId = thief.UserId,
+		otherUserId = player.UserId,
+		itemId = carry.itemId,
+		stallIndex = carry.stall.index,
+		slot = carry.slot,
+		position = caughtAt,
+	})
+	-- The thief spins in place for a moment (MovementService holds them), then poofs to the plaza.
+	thief:SetAttribute("FrozenUntil", now() + StealConfig.caughtFreezeSeconds)
+	task.delay(StealConfig.caughtFreezeSeconds, function()
+		if thief.Parent then
+			SecurityService.teleport(thief, MapService.plazaSpawn.CFrame + Vector3.new(0, 3, 0))
+		end
+	end)
 
-	local victimData = DataService.get(player)
-	if victimData then
-		victimData.stats.catches += 1
+	local catcherData = DataService.get(player)
+	if catcherData then
+		catcherData.stats.catches += 1
 		DataService.push(player, { "stats" })
 	end
 	fireState(thief, { role = "thief", state = "caught", itemId = carry.itemId, otherUserId = player.UserId })
-	fireState(player, { role = "victim", state = "caught", itemId = carry.itemId, otherUserId = thief.UserId })
+	fireState(carry.victim, { role = "victim", state = "caught", itemId = carry.itemId, otherUserId = thief.UserId })
 	NotifyService.notify(player, "success", `You caught {thief.DisplayName}!`)
-	Analytics.custom(player, "ThiefCaught", 1)
+	if carry.victim and carry.victim ~= player then
+		NotifyService.notify(
+			carry.victim,
+			"success",
+			`{player.DisplayName} caught {thief.DisplayName}. Your {itemName(carry.itemId)} is back!`
+		)
+	end
+	sendReplay(carry, "catch", { player })
+	for _, listener in catchListeners do
+		task.spawn(listener, carry, player)
+	end
+	Analytics.custom(player, if player == carry.victim then "ThiefCaught" else "ThiefCaughtByFriend", 1)
 end
 
 local function startCarry(thief: Player, stall: Stall, slot: number, uid: string, itemId: string)
@@ -335,13 +474,28 @@ local function startCarry(thief: Player, stall: Stall, slot: number, uid: string
 		highlight = nil,
 		tagPrompt = nil,
 		humanoid = humanoid,
-		walkSpeed = humanoid.WalkSpeed,
 		jumpPower = humanoid.JumpPower,
 		jumpHeight = humanoid.JumpHeight,
 		connections = {},
+		startedAt = now(),
+		grappleUsed = false,
+		timeline = {},
 	}
 	carries[thief] = carry
+	setGrabbing(thief, nil, nil, nil, nil)
 	stall.inTransit[uid] = true
+	-- The robbed stall's alarm rings from where it is, for everyone nearby
+	local alarmDef = Sounds.alarm
+	if alarmDef.id ~= 0 and not stall.parts.register:FindFirstChild("StallAlarm") then
+		local alarm = Instance.new("Sound")
+		alarm.Name = "StallAlarm"
+		alarm.SoundId = "rbxassetid://" .. alarmDef.id
+		alarm.Volume = alarmDef.volume
+		alarm.Looped = true
+		alarm.RollOffMaxDistance = 120
+		alarm.Parent = stall.parts.register
+		alarm:Play()
+	end
 	StallService.render(stall.index)
 
 	-- Item copy above the thief's head
@@ -357,7 +511,7 @@ local function startCarry(thief: Player, stall: Stall, slot: number, uid: string
 	model.Parent = character
 	carry.model = model
 
-	humanoid.WalkSpeed = speed
+	-- MovementService sets WalkSpeed from CarrySpeed (plus sprint); no jumping with loot.
 	humanoid.JumpPower = 0
 	humanoid.JumpHeight = 0
 
@@ -377,29 +531,28 @@ local function startCarry(thief: Player, stall: Stall, slot: number, uid: string
 	highlight.Parent = character
 	carry.highlight = highlight
 
-	-- Only the victim can tag (client hides it for others; the server checks).
-	if stall.owner then
-		local root = character:FindFirstChild("HumanoidRootPart")
-		if root then
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.Name = "TagThief"
-			prompt.ActionText = "Tag thief"
-			prompt.ObjectText = thief.DisplayName
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = StealConfig.tagDistance
-			prompt.RequiresLineOfSight = false
-			prompt.Style = Enum.ProximityPromptStyle.Custom
-			prompt:SetAttribute("Kind", "tag")
-			prompt:SetAttribute("VictimUserId", stall.owner.UserId)
-			prompt.Parent = root
-			carry.tagPrompt = prompt
-			table.insert(
-				carry.connections,
-				prompt.Triggered:Connect(function(player)
-					tag(player, carry)
-				end)
-			)
-		end
+	-- Anyone but the thief can tag (the client hides it from the thief; the server checks).
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "TagThief"
+		prompt.ActionText = "Tag thief"
+		prompt.ObjectText = thief.DisplayName
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = StealConfig.tagDistance
+		prompt.RequiresLineOfSight = false
+		prompt.Style = Enum.ProximityPromptStyle.Custom
+		prompt:SetAttribute("Kind", "tag")
+		prompt:SetAttribute("ThiefUserId", thief.UserId)
+		prompt:SetAttribute("VictimUserId", carry.victimUserId)
+		prompt.Parent = root
+		carry.tagPrompt = prompt
+		table.insert(
+			carry.connections,
+			prompt.Triggered:Connect(function(player)
+				tag(player, carry)
+			end)
+		)
 	end
 
 	table.insert(
@@ -429,6 +582,9 @@ local function startCarry(thief: Player, stall: Stall, slot: number, uid: string
 		thief:SetAttribute("NpcCooldownUntil", npcCooldownUntil[thief])
 	end
 
+	for _, listener in startListeners do
+		task.spawn(listener, carry)
+	end
 	fireState(thief, {
 		role = "thief",
 		state = "started",
@@ -457,7 +613,8 @@ local function onTriggered(
 	-- Server-side hold time: the hold must have begun on this prompt long enough ago.
 	local hold = holds[player]
 	holds[player] = nil
-	local required = prompt.HoldDuration
+	local base = prompt:GetAttribute("BaseHold")
+	local required = (if type(base) == "number" then base else prompt.HoldDuration) * grabMultiplier(player, stall)
 	if required > 0 then
 		local held = if hold and hold.prompt == prompt then (hold.ended or os.clock()) - hold.time else -1
 		if held < required - StealConfig.holdTolerance then
@@ -485,6 +642,18 @@ local function onTriggered(
 		end
 		return
 	end
+	if StallService.isDecoy(stall, uid) then
+		-- A decoy: glitter everywhere, a short stun, and the cooldown is wasted.
+		StallService.removeDecoy(stall, slot)
+		player:SetAttribute("FrozenUntil", now() + ChaseConfig.decoyStunSeconds)
+		setCooldown(player, StealConfig.cooldownAfterCancel)
+		moment({ kind = "decoy", userId = player.UserId, position = anchor.Position })
+		NotifyService.notify(player, "danger", "It was a decoy! You're covered in glitter.")
+		if stall.owner then
+			NotifyService.notify(stall.owner, "success", `Your decoy got {player.DisplayName}!`)
+		end
+		return
+	end
 	startCarry(player, stall, slot, uid, itemId)
 end
 
@@ -500,6 +669,7 @@ local function attachPrompt(stall: Stall, slot: number, uid: string, itemId: str
 	prompt.ActionText = "Steal " .. def.name
 	prompt.ObjectText = rarity.name
 	prompt.HoldDuration = rarity.grabTime * StallService.guardMultiplier(stall)
+	prompt:SetAttribute("BaseHold", prompt.HoldDuration) -- clients scale it by their own multiplier
 	prompt.MaxActivationDistance = StealConfig.grabDistance
 	prompt.RequiresLineOfSight = false
 	prompt.Style = Enum.ProximityPromptStyle.Custom
@@ -513,17 +683,19 @@ local function attachPrompt(stall: Stall, slot: number, uid: string, itemId: str
 
 	prompt.PromptButtonHoldBegan:Connect(function(player)
 		holds[player] = { prompt = prompt, time = os.clock() }
-		-- Warn the owner (camera >= 1) and bark (guard >= 1), only for grabs that could succeed.
-		if not RateLimiter.allow(player, "grabAlert", 1, 2) then
+		if not StealService.canGrab(player, stall, slot, uid) then
 			return
 		end
-		if not StealService.canGrab(player, stall, slot, uid) then
+		setGrabbing(player, stall, slot, def.rarity, prompt.HoldDuration * grabMultiplier(player, stall))
+		-- Warn the owner (camera >= 1) and bark (guard >= 1).
+		if not RateLimiter.allow(player, "grabAlert", 1, 2) then
 			return
 		end
 		if StallService.upgradeLevel(stall, "guard") >= 1 then
 			StallService.guardBark(stall)
 		end
-		if stall.owner and StallService.upgradeLevel(stall, "camera") >= 1 then
+		local camerasOn = workspace:GetAttribute("CamerasOffline") ~= true -- Blackout
+		if stall.owner and camerasOn and StallService.upgradeLevel(stall, "camera") >= 1 then
 			fireState(stall.owner, {
 				role = "victim",
 				state = "grabbing",
@@ -539,6 +711,7 @@ local function attachPrompt(stall: Stall, slot: number, uid: string, itemId: str
 		if hold and hold.prompt == prompt and hold.ended == nil then
 			hold.ended = os.clock()
 		end
+		setGrabbing(player, nil, nil, nil, nil)
 	end)
 	prompt.Triggered:Connect(function(player)
 		onTriggered(player, prompt, stall, slot, uid, itemId)
@@ -554,6 +727,16 @@ local function loop()
 		end
 		local own = StallService.ofPlayer(thief)
 		local root = SecurityService.rootOf(thief)
+		if root then
+			local victimRoot = if carry.victim then SecurityService.rootOf(carry.victim) else nil
+			table.insert(
+				carry.timeline,
+				{ t = t, a = root.Position, b = if victimRoot then victimRoot.Position else nil }
+			)
+			while #carry.timeline > 0 and t - carry.timeline[1].t > ChaseConfig.replaySeconds do
+				table.remove(carry.timeline, 1)
+			end
+		end
 		if own and root and MapService.inDropZone(own.parts, root.Position) then
 			deliver(carry)
 		end

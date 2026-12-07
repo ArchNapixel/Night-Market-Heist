@@ -15,6 +15,7 @@ return {
 	normalWalkSpeed = 16,
 	deliverySeconds = 60,
 	carryHeight = 3.5, -- studs above the thief's head
+	caughtFreezeSeconds = 0.5, -- a tagged thief stands still (spinning) before the poof to the plaza
 
 	-- Cooldowns (seconds)
 	cooldownAfterDeliver = 30,

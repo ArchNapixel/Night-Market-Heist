@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <title>Night Market Heist: hero shot mock-up</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0E0B22"/>
+      <stop offset="1" stop-color="#2A2345"/>
+    </linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A2B3D"/>
+      <stop offset="1" stop-color="#14121F"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#FFB347" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FFB347" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gold">
+      <stop offset="0" stop-color="#FFF4C2"/>
+      <stop offset="0.35" stop-color="#FFC83D"/>
+      <stop offset="1" stop-color="#FFC83D" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- sky, moon, stars -->
+  <rect width="1280" height="720" fill="url(#sky)"/>
+  <circle cx="1060" cy="110" r="46" fill="#F4F1EA"/>
+  <circle cx="1078" cy="98" r="44" fill="#0E0B22" opacity="0.25"/>
+  <g fill="#FFFFFF" opacity="0.7">
+    <circle cx="120" cy="60" r="2"/><circle cx="260" cy="120" r="1.5"/><circle cx="420" cy="50" r="2"/>
+    <circle cx="610" cy="90" r="1.5"/><circle cx="820" cy="40" r="2"/><circle cx="930" cy="160" r="1.5"/>
+  </g>
+
+  <!-- ground with neon puddles -->
+  <polygon points="0,720 1280,720 760,330 520,330" fill="url(#ground)"/>
+  <ellipse cx="520" cy="610" rx="120" ry="14" fill="#2EC5FF" opacity="0.25"/>
+  <ellipse cx="800" cy="520" rx="70" ry="9" fill="#FF3CAC" opacity="0.25"/>
+
+  <!-- stalls left -->
+  <g>
+    <polygon points="0,250 360,300 520,330 520,450 0,560" fill="#3A1E2A"/>
+    <polygon points="0,220 380,285 520,322 0,280" fill="#D7263D"/>
+    <rect x="60" y="300" width="160" height="40" fill="#FF3CAC" opacity="0.9" transform="skewY(8)"/>
+    <text x="80" y="345" font-family="Arial Black, sans-serif" font-size="26" fill="#FFFFFF" transform="skewY(8)">AIKO</text>
+  </g>
+  <!-- stalls right -->
+  <g>
+    <polygon points="1280,250 920,300 760,330 760,450 1280,560" fill="#24203A"/>
+    <polygon points="1280,220 900,285 760,322 1280,280" fill="#2EC5FF" opacity="0.85"/>
+    <rect x="1060" y="300" width="170" height="40" fill="#39FF14" opacity="0.85" transform="skewY(-8)"/>
+  </g>
+
+  <!-- zig-zag lantern strings -->
+  <g stroke="#111" stroke-width="2" fill="none">
+    <polyline points="0,200 320,260 600,230 900,270 1280,210"/>
+    <polyline points="200,300 450,290 640,300 830,290 1080,300"/>
+  </g>
+  <g>
+    <circle cx="120" cy="240" r="70" fill="url(#glow)"/>
+    <ellipse cx="120" cy="232" rx="16" ry="20" fill="#D7263D"/>
+    <ellipse cx="320" cy="270" rx="14" ry="18" fill="#FFB347" transform="rotate(12 320 270)"/>
+    <circle cx="600" cy="250" r="60" fill="url(#glow)"/>
+    <ellipse cx="600" cy="242" rx="14" ry="18" fill="#D7263D" transform="rotate(-10 600 242)"/>
+    <ellipse cx="900" cy="280" rx="14" ry="18" fill="#FFB347" transform="rotate(8 900 280)"/>
+    <circle cx="1160" cy="240" r="70" fill="url(#glow)"/>
+    <ellipse cx="1160" cy="232" rx="16" ry="20" fill="#D7263D" transform="rotate(-14 1160 232)"/>
+    <ellipse cx="450" cy="305" rx="9" ry="12" fill="#FF3CAC"/>
+    <ellipse cx="830" cy="305" rx="9" ry="12" fill="#2EC5FF"/>
+  </g>
+
+  <!-- the thief: sprinting at camera, Legendary held overhead -->
+  <g>
+    <path d="M520,560 L600,480 L650,530 L700,470" stroke="#FFC83D" stroke-width="6" stroke-dasharray="4 14" opacity="0.6" fill="none"/>
+    <circle cx="560" cy="380" r="90" fill="url(#gold)"/>
+    <rect x="536" y="350" width="48" height="40" rx="6" fill="#FFC83D"/>
+    <g fill="#1B1730">
+      <rect x="530" y="420" width="60" height="90" rx="20" transform="rotate(-12 560 465)"/>
+      <circle cx="565" cy="410" r="24"/>
+      <rect x="520" y="370" width="16" height="60" rx="8" transform="rotate(-20 528 400)"/>
+      <rect x="584" y="370" width="16" height="60" rx="8" transform="rotate(20 592 400)"/>
+      <rect x="520" y="500" width="20" height="80" rx="10" transform="rotate(30 530 540)"/>
+      <rect x="570" y="500" width="20" height="80" rx="10" transform="rotate(-25 580 540)"/>
+    </g>
+    <circle cx="573" cy="405" r="4" fill="#FFFFFF"/>
+  </g>
+
+  <!-- the owner: diving in from behind with motion lines -->
+  <g>
+    <g stroke="#FFFFFF" stroke-width="3" opacity="0.6">
+      <line x1="820" y1="430" x2="900" y2="420"/><line x1="830" y1="450" x2="920" y2="448"/><line x1="820" y1="470" x2="890" y2="476"/>
+    </g>
+    <g fill="#3A0F1A">
+      <rect x="690" y="430" width="110" height="40" rx="18" transform="rotate(-8 745 450)"/>
+      <circle cx="690" cy="440" r="20"/>
+      <rect x="640" y="425" width="50" height="14" rx="7"/>
+    </g>
+    <text x="640" y="410" font-family="Arial Black, sans-serif" font-size="28" fill="#E5484D">HEY!</text>
+  </g>
+
+  <!-- HUD hint -->
+  <rect x="440" y="24" width="400" height="48" rx="10" fill="#2B1416" stroke="#E0B24A" stroke-width="3"/>
+  <text x="640" y="56" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="20" fill="#FFC83D">LEGENDARY HEIST IN PROGRESS</text>
+</svg>

@@ -70,7 +70,7 @@ function Modal.confirm(title: string, text: string, confirmText: string, cancelT
 		size = UDim2.new(0.5, -22, 0, 54),
 		position = UDim2.new(1, -16, 1, -16),
 		anchor = Vector2.new(1, 1),
-		color = Theme.colors.border,
+		color = Theme.colors.surface,
 		parent = box,
 		onClick = Modal.close,
 	})

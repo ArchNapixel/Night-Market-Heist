@@ -14,6 +14,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Items = require(ReplicatedStorage.Shared.Config.Items)
 local Upgrades = require(ReplicatedStorage.Shared.Config.Upgrades)
 local StealConfig = require(ReplicatedStorage.Shared.Config.Steal)
+local ChaseConfig = require(ReplicatedStorage.Shared.Config.Chase)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local State = require(script.Parent.Parent.State)
 local Create = require(script.Parent.Parent.Ui.Create)
@@ -59,8 +60,10 @@ local function shouldShow(prompt: ProximityPrompt): boolean
 		return true
 	elseif kind == "collect" or kind == "lock" then
 		return prompt:GetAttribute("StallIndex") == myIndex
+	elseif kind == "tackle" then
+		return prompt:GetAttribute("HolderUserId") ~= player.UserId
 	elseif kind == "tag" then
-		return prompt:GetAttribute("VictimUserId") == player.UserId
+		return prompt:GetAttribute("ThiefUserId") ~= player.UserId -- anyone but the thief
 	elseif kind == "steal" then
 		local index = prompt:GetAttribute("StallIndex")
 		local stall = if type(index) == "number" then State.stallModel(index) else nil
@@ -98,6 +101,18 @@ local function track(inst: Instance)
 	end
 end
 
+-- My grab time multiplier against a stall (comeback, revenge). The server checks the same.
+local function myMultiplier(stall: Model?): number
+	local m = player:GetAttribute("GrabTimeMultiplier")
+	local scale = workspace:GetAttribute("GrabTimeScale")
+	local multiplier = (if type(m) == "number" then m else 1) * (if type(scale) == "number" then scale else 1)
+	local owner = stall and stall:GetAttribute("OwnerUserId")
+	if owner and player:GetAttribute("RevengeOn") == owner and now() < numberAttr(player, "RevengeUntil") then
+		multiplier *= ChaseConfig.revengeGrabMultiplier
+	end
+	return multiplier
+end
+
 local function refreshPrompts()
 	for prompt in prompts do
 		if not prompt.Parent then
@@ -107,6 +122,14 @@ local function refreshPrompts()
 		local show = shouldShow(prompt)
 		if prompt.Enabled ~= show then
 			prompt.Enabled = show
+		end
+		local base = prompt:GetAttribute("BaseHold")
+		if type(base) == "number" then
+			local index = prompt:GetAttribute("StallIndex")
+			local hold = base * myMultiplier(if type(index) == "number" then State.stallModel(index) else nil)
+			if math.abs(prompt.HoldDuration - hold) > 0.01 then
+				prompt.HoldDuration = hold
+			end
 		end
 	end
 end
@@ -155,7 +178,7 @@ local function showPrompt(prompt: ProximityPrompt, inputType: Enum.ProximityProm
 		Parent = gui,
 	})
 	Theme.corner(button)
-	Theme.stroke(button, if kind == "steal" or kind == "tag" then Theme.colors.danger else Theme.colors.border)
+	Theme.stroke(button, if kind == "steal" or kind == "tag" then Theme.colors.danger else Theme.colors.surface)
 
 	local keyHolder = Create("Frame", {
 		BackgroundTransparency = 1,
@@ -167,7 +190,7 @@ local function showPrompt(prompt: ProximityPrompt, inputType: Enum.ProximityProm
 	ring.frame.Parent = keyHolder
 	Create("Frame", {
 		Name = "Track",
-		BackgroundColor3 = Theme.colors.border,
+		BackgroundColor3 = Theme.colors.surface,
 		Size = UDim2.fromScale(1, 1),
 		ZIndex = 0,
 		Parent = keyHolder,
@@ -356,7 +379,7 @@ local function onStealState(payload: Types.StealStatePayload)
 		local thiefName = if thief then thief.DisplayName else "Someone"
 		if payload.state == "grabbing" then
 			SoundController.play("intruder")
-			NotifyController.toast("danger", `{thiefName} is grabbing your {name}!`, "📷")
+			NotifyController.toast("danger", `{thiefName} is grabbing your {name}!`, Theme.emoji("camera"))
 		elseif payload.state == "started" then
 			victimOf = { itemId = payload.itemId, thiefUserId = payload.otherUserId }
 			victimText.Text = `{name} was stolen by {thiefName}! Tag them!`
@@ -382,7 +405,7 @@ local function onIntruder(payload: Types.IntruderPayload)
 		return
 	end
 	SoundController.play("intruder")
-	NotifyController.toast("warning", `{intruder.DisplayName} entered your stall`, "📷")
+	NotifyController.toast("warning", `{intruder.DisplayName} entered your stall`, Theme.emoji("camera"))
 	local s = State.get()
 	if not s or s.upgrades.camera < 2 then
 		return
@@ -560,6 +583,12 @@ local function update()
 		local thiefName = if thief then thief.DisplayName else "Someone"
 		victimText.Text =
 			`{itemName(victimOf.itemId)} was stolen by {thiefName}! Tag them! ({math.floor(distance)} studs)`
+		-- smoke hides the thief, a decoy sack fools the beam
+		local hidden = thief ~= nil
+			and (now() < numberAttr(thief, "SmokedUntil") or now() < numberAttr(thief, "DecoyUntil"))
+		if victimGuide then
+			victimGuide.beam.Enabled = not hidden
+		end
 		victimBanner.BackgroundTransparency = if math.floor(os.clock() * 3) % 2 == 0 then 0.05 else 0.4
 		if myRoot and thiefRoot and (not victimGuide or not victimGuide.a0.Parent or not victimGuide.a1.Parent) then
 			dropGuide(victimGuide)

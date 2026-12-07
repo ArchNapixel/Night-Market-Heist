@@ -4,6 +4,7 @@ local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Types = require(ReplicatedStorage.Shared.Types)
+local Net = require(ReplicatedStorage.Shared.Net)
 local Items = require(ReplicatedStorage.Shared.Config.Items)
 local Crates = require(ReplicatedStorage.Shared.Config.Crates)
 local Rarities = require(ReplicatedStorage.Shared.Config.Rarities)
@@ -59,6 +60,10 @@ local function buyCrate(player: Player, crateId: any): Types.BuyCrateResult
 	local def = Items.byId[itemId]
 	local rarity = Rarities.byId[def.rarity]
 	Analytics.custom(player, "CrateOpened_" .. crate.id, 1)
+	if def.rarity == "Legendary" then
+		local payload: Types.MomentPayload = { kind = "legendaryPull", userId = player.UserId, itemId = itemId }
+		Net.re("Moment"):FireAllClients(payload)
+	end
 	if rarity.announce then
 		NotifyService.announce(
 			`{player.DisplayName} pulled {NotifyService.article(rarity.name)} {def.name}!`,

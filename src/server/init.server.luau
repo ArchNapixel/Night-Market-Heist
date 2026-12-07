@@ -24,8 +24,14 @@ local order: { Service } = {
 	require(Services.CrateService),
 	require(Services.UpgradeService),
 	require(Services.SecurityService),
+	require(Services.MovementService),
 	require(Services.LockService),
 	require(Services.StealService),
+	require(Services.ChaseService),
+	require(Services.ToolService),
+	require(Services.EventService),
+	require(Services.NpcThiefService),
+	require(Services.SummaryService),
 	require(Services.DebugService),
 }
 

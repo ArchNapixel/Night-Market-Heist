@@ -18,6 +18,9 @@ local LockService = require(script.Parent.LockService)
 local NotifyService = require(script.Parent.NotifyService)
 local RateLimiter = require(script.Parent.RateLimiter)
 local Remotes = require(script.Parent.Parent.Remotes)
+local ChaseConfig = require(ReplicatedStorage.Shared.Config.Chase)
+local ChaseService = require(script.Parent.ChaseService)
+local EventService = require(script.Parent.EventService)
 
 local DebugService = {}
 
@@ -94,6 +97,23 @@ local actions: { [string]: (Player, string?) -> () } = {
 	end,
 	resetData = function(player)
 		DataService.resetForDebug(player)
+	end,
+	startEvent = function(_player, id)
+		if id then
+			task.spawn(EventService.run, id)
+		end
+	end,
+	allTools = function(player)
+		local data = DataService.get(player)
+		if data then
+			for id in ChaseConfig.tools do
+				data.tools[id] = ChaseConfig.toolMax
+			end
+			DataService.push(player, { "tools" })
+		end
+	end,
+	mostWanted = function(player)
+		ChaseService.setHeat(player, ChaseConfig.heatMax)
 	end,
 }
 

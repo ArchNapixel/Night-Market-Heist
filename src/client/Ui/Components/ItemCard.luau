@@ -24,7 +24,7 @@ function ItemCard.new(itemId: string, actions: { CardAction }, layoutOrder: numb
 	local rarityColor = Theme.rarity(def.rarity)
 	local card = Create("Frame", {
 		Name = def.id,
-		BackgroundColor3 = Theme.colors.border,
+		BackgroundColor3 = Theme.colors.surface,
 		BackgroundTransparency = 0.2,
 		LayoutOrder = layoutOrder or 0,
 	})

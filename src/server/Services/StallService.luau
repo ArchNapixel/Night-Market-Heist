@@ -1,6 +1,8 @@
 --!strict
 -- Stall assignment ("claiming"), display models on pedestals, locked slot pads,
 -- guard pet / camera models, the stall sign and register world UI.
+local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -13,7 +15,7 @@ local Economy = require(ReplicatedStorage.Shared.Util.Economy)
 local Format = require(ReplicatedStorage.Shared.Util.Format)
 local DataService = require(script.Parent.DataService)
 local MapService = require(script.Parent.MapService)
-local ItemModels = require(script.Parent.Parent.ItemModels)
+local ItemModels = require(ReplicatedStorage.Shared.ItemModels)
 
 type PlayerData = Types.PlayerData
 type StallParts = MapService.StallParts
@@ -31,6 +33,7 @@ export type Stall = {
 	npcSlots: { [number]: NpcSlot },
 	npcEmptiedAt: { [number]: number },
 	inTransit: { [string]: boolean }, -- uids currently carried away by a thief
+	decoys: { [number]: Displayed }, -- owner's Decoy Item tool: fake items by slot (never saved)
 	visuals: { [number]: SlotVisual },
 	itemsFolder: Folder,
 	decorKey: string,
@@ -103,7 +106,39 @@ function StallService.displayed(stall: Stall): { [number]: Displayed }
 			end
 		end
 	end
+	for slot, decoy in stall.decoys do
+		if result[slot] == nil then
+			result[slot] = decoy
+		end
+	end
 	return result
+end
+
+local DECOY_PREFIX = "decoy:"
+
+function StallService.isDecoy(stall: Stall, uid: string): boolean
+	return string.sub(uid, 1, #DECOY_PREFIX) == DECOY_PREFIX and next(stall.decoys) ~= nil
+end
+
+-- Owner tool: a fake item on the first free unlocked pedestal. One per stall.
+function StallService.addDecoy(stall: Stall, itemId: string): boolean
+	if next(stall.decoys) ~= nil then
+		return false
+	end
+	local shown = StallService.displayed(stall)
+	for slot = 1, StallService.unlockedSlots(stall) do
+		if shown[slot] == nil then
+			stall.decoys[slot] = { uid = DECOY_PREFIX .. HttpService:GenerateGUID(false), itemId = itemId }
+			StallService.render(stall.index)
+			return true
+		end
+	end
+	return false
+end
+
+function StallService.removeDecoy(stall: Stall, slot: number)
+	stall.decoys[slot] = nil
+	StallService.render(stall.index)
 end
 
 function StallService.isInTransit(player: Player, uid: string): boolean
@@ -111,16 +146,23 @@ function StallService.isInTransit(player: Player, uid: string): boolean
 	return stall ~= nil and stall.inTransit[uid] == true
 end
 
--- Grab hold time multiplier from the owner's guard pet.
+-- Grab hold time multiplier from the owner's guard pet (none while a firecracker distracts it).
 function StallService.guardMultiplier(stall: Stall): number
+	local distracted = stall.parts.model:GetAttribute("DistractedUntil")
+	if type(distracted) == "number" and workspace:GetServerTimeNow() < distracted then
+		return 1
+	end
 	local level = StallService.upgradeLevel(stall, "guard")
 	local def = Upgrades.byId.guard.levels[level]
 	return if def and def.grabMultiplier then def.grabMultiplier else 1
 end
 
+-- Lion-dog guard. Level 2 is bigger with golden armour. It sits facing the
+-- entrance; all its motion (sleep, alert, chase, happy) runs on the client.
 local function buildGuardPet(stall: Stall, level: number): Model
 	local spot = stall.parts.guardSpot
 	local base = spot.CFrame * CFrame.new(0, 0.1, 0) * CFrame.Angles(0, math.pi, 0)
+	local scale = if level >= 2 then Upgrades.guardLevel2Scale else 1
 	local model = Instance.new("Model")
 	model.Name = "GuardPet"
 	local function add(
@@ -133,8 +175,8 @@ local function buildGuardPet(stall: Stall, level: number): Model
 	)
 		local p = Instance.new("Part")
 		p.Name = name
-		p.Size = size
-		p.CFrame = base * CFrame.new(offset)
+		p.Size = size * scale
+		p.CFrame = base * CFrame.new(offset * scale)
 		p.Color = Color3.fromHex(color)
 		p.Material = material or Enum.Material.SmoothPlastic
 		p.Shape = shape or Enum.PartType.Block
@@ -155,7 +197,10 @@ local function buildGuardPet(stall: Stall, level: number): Model
 	add("Tail", Vector3.new(0.3, 0.3, 0.9), Vector3.new(0, 1.4, -1.4), "#C1440E")
 	if level >= 2 then
 		add("Collar", Vector3.new(1.5, 0.25, 0.4), Vector3.new(0, 1.35, 0.55), "#FFC83D", Enum.Material.Neon)
+		add("Armour", Vector3.new(1.6, 0.5, 2), Vector3.new(0, 1.55, -0.1), "#FFC83D", Enum.Material.Metal)
+		add("Helm", Vector3.new(1.4, 0.35, 1.4), Vector3.new(0, 2.65, 1.1), "#FFC83D", Enum.Material.Metal)
 	end
+	model:SetAttribute("Level", level)
 	model.PrimaryPart = body
 	local sound = Sounds.guardBark
 	if sound.id ~= 0 then
@@ -173,8 +218,16 @@ local function buildCamera(stall: Stall, level: number): Model
 	local mount = stall.parts.cameraMount.CFrame
 	local model = Instance.new("Model")
 	model.Name = "SecurityCamera"
-	local function add(size: Vector3, cf: CFrame, color: string, material: Enum.Material?, shape: Enum.PartType?)
+	local function add(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: string,
+		material: Enum.Material?,
+		shape: Enum.PartType?
+	)
 		local p = Instance.new("Part")
+		p.Name = name
 		p.Size = size
 		p.CFrame = cf
 		p.Color = Color3.fromHex(color)
@@ -186,10 +239,11 @@ local function buildCamera(stall: Stall, level: number): Model
 		p.CanTouch = false
 		p.Parent = model
 	end
-	-- Looks back into the stall (+Z local)
+	-- Looks back into the stall (+Z local). It sweeps, tracks and blinks on the client.
 	local look = mount * CFrame.Angles(math.rad(-25), math.pi, 0)
-	add(Vector3.new(0.9, 0.7, 1.4), look, "#D9D9E3")
+	add("Body", Vector3.new(0.9, 0.7, 1.4), look, "#D9D9E3")
 	add(
+		"Lens",
 		Vector3.new(0.3, 0.6, 0.6),
 		look * CFrame.new(0, 0, -0.8) * CFrame.Angles(0, math.rad(90), 0),
 		"#222222",
@@ -197,12 +251,14 @@ local function buildCamera(stall: Stall, level: number): Model
 		Enum.PartType.Cylinder
 	)
 	add(
+		"RecLight",
 		Vector3.new(0.15, 0.15, 0.15),
 		look * CFrame.new(0.3, 0.3, -0.5),
-		if level >= 2 then "#FF2E2E" else "#4CD964",
+		"#FF2E2E",
 		Enum.Material.Neon,
 		Enum.PartType.Ball
 	)
+	model:SetAttribute("Level", level)
 	model.Parent = stall.parts.model
 	return model
 end
@@ -229,31 +285,14 @@ local function renderDecor(stall: Stall)
 	end
 end
 
--- Bounce the guard pet and play its bark (during a grab).
+-- The guard pet barks during a grab (its jumping and tugging run on the client).
 function StallService.guardBark(stall: Stall)
 	local pet = stall.parts.model:FindFirstChild("GuardPet")
-	if not pet or not pet:IsA("Model") then
-		return
-	end
-	local body = pet.PrimaryPart
+	local body = if pet and pet:IsA("Model") then pet.PrimaryPart else nil
 	local bark = body and body:FindFirstChild("Bark")
 	if bark and bark:IsA("Sound") then
 		bark:Play()
 	end
-	if pet:GetAttribute("Bouncing") then
-		return
-	end
-	pet:SetAttribute("Bouncing", true)
-	task.spawn(function()
-		local base = pet:GetPivot()
-		for _ = 1, 3 do
-			pet:PivotTo(base * CFrame.new(0, 0.6, 0))
-			task.wait(0.12)
-			pet:PivotTo(base)
-			task.wait(0.12)
-		end
-		pet:SetAttribute("Bouncing", nil)
-	end)
 end
 
 local function renderPads(stall: Stall)
@@ -384,11 +423,14 @@ function StallService.updateWorldUi(index: number)
 	end
 end
 
+-- Floor, cloth canopy and trims (every "StallTint" part) take the owner's colour.
 local function setFloorColor(stall: Stall, color: Color3)
 	stall.parts.floor.Color = color
-	local awning = stall.parts.model:FindFirstChild("Awning")
-	if awning and awning:IsA("BasePart") then
-		awning.Color = color
+	stall.parts.model:SetAttribute("TintColor", color)
+	for _, inst in stall.parts.model:GetDescendants() do
+		if inst:IsA("BasePart") and CollectionService:HasTag(inst, "StallTint") then
+			inst.Color = color
+		end
 	end
 end
 
@@ -448,6 +490,8 @@ function StallService.assign(player: Player)
 	model:SetAttribute("IsNpc", false)
 	model:SetAttribute("RobbedUntil", 0)
 	player:SetAttribute("StallIndex", stall.index)
+	MapService.dressStall(model, rng)
+	MapService.colorSign(model, stall.parts.ownerLabel)
 	local palette = MapConfig.ownerPalette
 	setFloorColor(stall, Color3.fromHex(palette[rng:NextInteger(1, #palette)]))
 
@@ -476,6 +520,7 @@ function StallService.release(player: Player)
 	end
 	stall.owner = nil
 	stall.inTransit = {}
+	stall.decoys = {}
 	stall.decorKey = ""
 	local model = stall.parts.model
 	model:SetAttribute("OwnerUserId", nil)
@@ -525,6 +570,7 @@ function StallService.init()
 			npcSlots = {},
 			npcEmptiedAt = {},
 			inTransit = {},
+			decoys = {},
 			visuals = {},
 			itemsFolder = folder,
 			decorKey = "",

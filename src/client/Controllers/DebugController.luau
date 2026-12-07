@@ -11,6 +11,7 @@ local Theme = require(script.Parent.Parent.Ui.Theme)
 local Button = require(script.Parent.Parent.Ui.Components.Button)
 local MobileLayout = require(script.Parent.MobileLayout)
 local NotifyController = require(script.Parent.NotifyController)
+local QualityController = require(script.Parent.QualityController)
 
 local DebugController = {}
 
@@ -50,7 +51,7 @@ function DebugController.start()
 		Button.new({
 			text = text,
 			size = UDim2.new(1, -6, 0, 38),
-			color = Theme.colors.border,
+			color = Theme.colors.surface,
 			textSize = Theme.text.small,
 			layoutOrder = order,
 			parent = list,
@@ -72,6 +73,27 @@ function DebugController.start()
 	add("Fake lastOnline 2h ago", "fakeOffline")
 	add("Fill all 10 slots", "fillSlots")
 	add("Reset my data", "resetData")
+	add("All tools (max)", "allTools")
+	add("Heat 5 (Most Wanted)", "mostWanted")
+	for _, id in { "blackout", "patrol", "goldenCrate", "festival", "smugglers" } do
+		add("Event: " .. id, "startEvent", id)
+	end
+	-- Client-only: force a quality level for the performance pass
+	for _, name in { "high", "medium", "low" } do
+		order += 1
+		Button.new({
+			text = "Quality: " .. name,
+			size = UDim2.new(1, -6, 0, 38),
+			color = Theme.colors.surface,
+			textSize = Theme.text.small,
+			layoutOrder = order,
+			parent = list,
+			onClick = function()
+				QualityController.set(name)
+				NotifyController.toast("info", "Quality: " .. QualityController.get())
+			end,
+		})
+	end
 
 	Button.new({
 		text = "DEBUG",

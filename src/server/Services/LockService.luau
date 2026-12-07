@@ -18,10 +18,9 @@ local LockService = {}
 
 local tokens: { [number]: number } = {}
 
+-- The barrier is the invisible collider; clients draw the shutters (StallFxController).
 local function setBarrier(stall: StallService.Stall, locked: boolean)
-	local barrier = stall.parts.barrier
-	barrier.CanCollide = locked
-	barrier.Transparency = if locked then 0.45 else 1
+	stall.parts.barrier.CanCollide = locked
 end
 
 function LockService.isLocked(stall: StallService.Stall): boolean

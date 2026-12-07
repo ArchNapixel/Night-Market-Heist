@@ -41,7 +41,7 @@ function Tabs.new(parent: Instance, names: { string }): TabsObject
 		current = name
 		for tabName, page in obj.pages do
 			page.Visible = tabName == name
-			Button.setColor(buttons[tabName], if tabName == name then Theme.colors.accent else Theme.colors.border)
+			Button.setColor(buttons[tabName], if tabName == name then Theme.colors.accent else Theme.colors.surface)
 		end
 		if obj.onSelect then
 			obj.onSelect(name)

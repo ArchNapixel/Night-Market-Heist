@@ -14,6 +14,9 @@ Net.FUNCTIONS = {
 	"SellItem",
 	"BuyUpgrade",
 	"ActivateLock",
+	"Move",
+	"BuyTool",
+	"UseTool",
 }
 
 -- Fire-and-forget events (TutorialStep is client -> server, the rest server -> client)
@@ -26,6 +29,9 @@ Net.EVENTS = {
 	"StealState",
 	"IntruderAlert",
 	"OfflineEarnings",
+	"Moment", -- server -> all clients: big cosmetic moments (deliver, catch, Legendary pull)
+	"Replay", -- server -> involved clients: heist replay frames
+	"Summary", -- server -> all clients: end-of-night summary
 }
 
 Net.DEBUG = "Debug"

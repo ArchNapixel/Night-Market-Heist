@@ -1,9 +1,6 @@
 --!strict
--- "My Stall" panel (Display and Backpack tabs) plus client-side world VFX:
--- item spin/bob and the red pulse on full registers.
-local CollectionService = game:GetService("CollectionService")
+-- "My Stall" panel (Display and Backpack tabs).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Items = require(ReplicatedStorage.Shared.Config.Items)
@@ -54,7 +51,7 @@ end
 local function slotCard(slot: number, order: number): Frame
 	local card = Create("Frame", {
 		Name = "Slot" .. slot,
-		BackgroundColor3 = Theme.colors.border,
+		BackgroundColor3 = Theme.colors.surface,
 		BackgroundTransparency = 0.5,
 		LayoutOrder = order,
 	})
@@ -77,15 +74,14 @@ local function renderDisplay()
 			local card = slotCard(slot, slot)
 			card.Parent = displayGrid
 			local level = Upgrades.byId.slots.levels[slot]
-			Theme.label({
-				Text = "🔒",
-				TextSize = 32,
-				Position = UDim2.fromOffset(0, 10),
-				Size = UDim2.new(1, 0, 0, 40),
+			Theme.icon("lock", {
+				AnchorPoint = Vector2.new(0.5, 0),
+				Position = UDim2.new(0.5, 0, 0, 10),
+				Size = UDim2.fromOffset(40, 40),
 				Parent = card,
 			})
 			Theme.label({
-				Text = "💰 " .. Format.coins(level and level.cost or 0),
+				Text = Theme.emoji("coin") .. " " .. Format.coins(level and level.cost or 0),
 				FontFace = Theme.titleFont,
 				TextColor3 = Theme.hex("#FFD93D"),
 				TextSize = Theme.text.small,
@@ -121,7 +117,7 @@ local function renderDisplay()
 			local card = ItemCard.new(item.id, {
 				{
 					text = "Store",
-					color = Theme.colors.border,
+					color = Theme.colors.surface,
 					onClick = function()
 						invoke("StoreItem", uid)
 					end,
@@ -145,7 +141,7 @@ local function renderDisplay()
 				size = UDim2.new(1, -12, 1, -42),
 				position = UDim2.new(0.5, 0, 1, -6),
 				anchor = Vector2.new(0.5, 1),
-				color = Theme.colors.border,
+				color = Theme.colors.surface,
 				textSize = 40,
 				parent = card,
 				onClick = function()
@@ -288,56 +284,6 @@ local function relayout()
 	backpackLayout.CellSize = cell
 end
 
--- World VFX --------------------------------------------------------------
-
-local spinBases: { [Model]: CFrame } = {}
-
-local function startWorldVfx()
-	RunService.RenderStepped:Connect(function()
-		local t = os.clock()
-		for _, model in CollectionService:GetTagged("ItemSpin") do
-			if not model:IsA("Model") or not model.Parent then
-				continue
-			end
-			local base = spinBases[model]
-			if not base then
-				base = model:GetPivot()
-				spinBases[model] = base
-			end
-			local spin = model:GetAttribute("Spin")
-			local bob = model:GetAttribute("Bob") == true
-			local angle = if type(spin) == "number" then math.rad(spin) * t else 0
-			local lift = if bob then 0.25 + math.sin(t * 2) * 0.25 else 0
-			model:PivotTo((base :: CFrame) * CFrame.new(0, lift, 0) * CFrame.Angles(0, angle, 0))
-		end
-		-- Red pulse on full registers
-		for _, stall in CollectionService:GetTagged("Stall") do
-			local register = stall:FindFirstChild("Register", true)
-			if register and register:IsA("BasePart") then
-				local full = stall:GetAttribute("RegisterFull") == true
-				local glow = register:FindFirstChild("FullGlow")
-				if full and not glow then
-					local light = Instance.new("PointLight")
-					light.Name = "FullGlow"
-					light.Color = Theme.colors.danger
-					light.Range = 10
-					light.Parent = register
-					glow = light
-				elseif not full and glow then
-					glow:Destroy()
-					glow = nil
-				end
-				if glow and glow:IsA("PointLight") then
-					glow.Brightness = 1.5 + math.sin(t * 6) * 1.5
-				end
-			end
-		end
-	end)
-	CollectionService:GetInstanceRemovedSignal("ItemSpin"):Connect(function(model)
-		spinBases[model :: Model] = nil
-	end)
-end
-
 function StallController.start()
 	local panel = Panel.new("MyStall", "My Stall", Vector2.new(900, 560))
 	tabs = Tabs.new(panel.content, { "Display", "Backpack" })
@@ -375,7 +321,6 @@ function StallController.start()
 		end
 	end)
 	MobileLayout.onChanged(relayout)
-	startWorldVfx()
 end
 
 return StallController

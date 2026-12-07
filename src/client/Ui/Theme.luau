@@ -60,14 +60,53 @@ function Theme.padding(parent: Instance, px: number): UIPadding
 	})
 end
 
--- A dark rounded panel frame with the standard border.
+-- A lacquered-wood panel with gold trim.
 function Theme.panel(props: { [string]: any }): Frame
 	local frame = Create("Frame", props)
-	frame.BackgroundColor3 = colors.panel
+	frame.BackgroundColor3 = colors.panelSheen
 	frame.BackgroundTransparency = Theme.panelTransparency
+	-- Lacquer sheen: lighter at the top. Multiplies, so a recoloured panel keeps it.
+	Create("UIGradient", {
+		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.new(0.58, 0.58, 0.58)),
+		Rotation = 90,
+		Parent = frame,
+	})
 	Theme.corner(frame)
 	Theme.stroke(frame)
 	return frame
+end
+
+-- An icon: the configured image, or its emoji until an image id is set.
+function Theme.icon(name: string, props: { [string]: any }): GuiObject
+	local def = UiConfig.icons[name]
+	local icon: GuiObject
+	if def.image ~= "" then
+		icon = Create("ImageLabel", { BackgroundTransparency = 1, Image = def.image, ScaleType = Enum.ScaleType.Fit })
+	else
+		icon = Theme.label({ Text = def.emoji, TextScaled = true })
+	end
+	for key, value in props do
+		if key ~= "Parent" then
+			(icon :: any)[key] = value
+		end
+	end
+	icon.Parent = props.Parent
+	return icon
+end
+
+-- Swap an existing icon's picture (lock / unlock).
+function Theme.setIcon(icon: GuiObject, name: string)
+	local def = UiConfig.icons[name]
+	if icon:IsA("ImageLabel") and def.image ~= "" then
+		icon.Image = def.image
+	elseif icon:IsA("TextLabel") then
+		icon.Text = def.emoji
+	end
+end
+
+-- Emoji fallback for inline text ("💰 1.2K"); image icons need their own ImageLabel.
+function Theme.emoji(name: string): string
+	return UiConfig.icons[name].emoji
 end
 
 function Theme.label(props: { [string]: any }): TextLabel

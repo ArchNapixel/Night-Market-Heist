@@ -38,7 +38,9 @@ local function tick()
 		if not data then
 			continue
 		end
-		local income = Economy.income(data.display, data.items)
+		-- Lantern Festival (EventService) multiplies income for everyone
+		local festival = workspace:GetAttribute("IncomeMultiplier")
+		local income = Economy.income(data.display, data.items) * (if type(festival) == "number" then festival else 1)
 		local before = data.register
 		data.register = Economy.tickRegister(data.register, income, EconomyConfig.tickSeconds)
 		local cap = Economy.registerCap(income)
@@ -91,6 +93,7 @@ local function collect(player: Player, stall: StallService.Stall)
 	DataService.addCoins(player, amount, "income")
 	DataService.push(player, { "register" })
 	stall.parts.coinBurst:Emit(math.clamp(amount // 50, 8, 30))
+	stall.parts.model:SetAttribute("CollectedAt", workspace:GetServerTimeNow()) -- drawer pop on every client
 	NotifyService.notify(player, "success", `Collected {Format.coins(amount)} coins`)
 	StallService.updateWorldUi(stall.index)
 end

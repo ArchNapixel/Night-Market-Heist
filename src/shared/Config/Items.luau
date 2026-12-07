@@ -8,6 +8,7 @@ local Types = require("../Types")
 type ItemDef = Types.ItemDef
 type PartDesc = Types.PartDesc
 type ModelDesc = Types.ModelDesc
+type IdleDesc = Types.IdleDesc
 
 local function P(
 	shape: "Block" | "Ball" | "Cylinder" | "Wedge",
@@ -452,8 +453,69 @@ local list: { ItemDef } = {
 	},
 }
 
+-- Idle personalities (client-side, see WorldController). Part numbers index model.parts.
+local function I(style: string, parts: { number }, amount: number, speed: number, pivot: { number }?): IdleDesc
+	return { style = style, parts = parts, amount = amount, speed = speed, pivot = pivot }
+end
+
+local idle: { [string]: { IdleDesc } } = {
+	paper_lantern = { I("sway", { 1, 2 }, 6, 1.5, { 0, 1, 0 }) },
+	steamed_bun = { I("bounce", { 1 }, 0.08, 2) },
+	fortune_cookie = { I("tilt", { 1 }, 8, 3) },
+	glow_stick_bundle = { I("sway", { 1, 2, 3 }, 5, 2, { 0, -1, 0 }) },
+	rubber_duck_float = { I("tilt", { 1, 2, 3, 4 }, 6, 1.2) },
+	tin_robot = { I("turn", { 2, 5 }, 25, 1.5) },
+	spice_jar = { I("vibrate", { 2 }, 0.03, 1) },
+	candy_skewer = { I("sway", { 1, 2, 3, 4 }, 4, 1.4, { 0, -1.3, 0 }) },
+	paper_fan = { I("turn", { 1 }, 30, 4) },
+	sticker_sheet = { I("sway", { 1, 2, 3, 4, 5 }, 3, 1.2, { 0, -0.9, 0 }) },
+	jade_frog = { I("hop", { 1, 2, 3 }, 0.4, 0.4) },
+	neon_koi_bag = { I("spin", { 2 }, 60, 1), I("spin", { 3 }, 60, 1, { -0.55, 0, 0 }) },
+	lucky_cat_bank = { I("wave", { 3 }, 35, 4, { 0, -0.4, 0 }) },
+	bubble_tea_tower = { I("sway", { 4 }, 6, 2, { 0, -0.45, 0 }) },
+	firecracker_crate = { I("vibrate", { 2, 3, 4 }, 0.04, 1) },
+	moon_cake_box = { I("spin", { 2 }, 20, 1) },
+	hand_drum = { I("bounce", { 2 }, 0.05, 6) },
+	silk_kite = { I("sway", { 2, 3 }, 10, 1.2, { 0, -1.4, 0 }) },
+	spirit_mask = { I("sway", { 1, 2, 3 }, 5, 0.8) },
+	clockwork_bird = { I("flap", { 4 }, 30, 8, { 0, -0.25, 0 }), I("crank", { 5 }, 180, 1) },
+	lava_lamp_dragon = { I("sway", { 2 }, 2, 1.5, { 0, -1.1, 0 }) },
+	star_map_scroll = { I("crank", { 1, 2, 3 }, 40, 1) },
+	crystal_teapot = { I("tilt", { 1, 2, 3 }, 10, 1) },
+	thunder_gong = { I("vibrate", { 1 }, 0.05, 1) },
+	phoenix_feather_lamp = { I("bounce", { 3 }, 0.15, 5) },
+	golden_abacus = { I("slide", { 5, 6, 7 }, 0.3, 2) },
+	midnight_carousel = { I("bounce", { 2, 3, 4, 5 }, 0.25, 2) },
+	comet_in_a_jar = { I("spin", { 3 }, 180, 1, { -0.35, 0, 0 }) },
+	night_market_crown = { I("bounce", { 6, 7, 8, 9 }, 0.1, 3) },
+	moon_rabbit_statue = { I("twitch", { 4, 5 }, 20, 1, { 0, -0.45, 0 }) },
+}
+
+local IDLE_STYLES = {
+	sway = true,
+	tilt = true,
+	turn = true,
+	flap = true,
+	wave = true,
+	spin = true,
+	crank = true,
+	bounce = true,
+	hop = true,
+	slide = true,
+	vibrate = true,
+	twitch = true,
+}
+
 local byId: { [string]: ItemDef } = {}
 for _, item in list do
+	item.model.idle = idle[item.id]
+	assert(item.model.idle, "item has no idle personality: " .. item.id)
+	for _, motion in item.model.idle do
+		assert(IDLE_STYLES[motion.style], `unknown idle style {motion.style} on {item.id}`)
+		for _, i in motion.parts do
+			assert(item.model.parts[i], `idle part {i} out of range on {item.id}`)
+		end
+	end
 	assert(byId[item.id] == nil, "duplicate item id " .. item.id)
 	-- ItemModels adds one invisible root part, so 10 described parts keeps models under 12.
 	assert(#item.model.parts <= 10, "item model over 10 described parts: " .. item.id)

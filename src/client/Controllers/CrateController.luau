@@ -2,6 +2,7 @@
 -- Crate shop panel and the crate opening overlay. The server result is known
 -- before the animation starts; the animation is cosmetic and skippable.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 
@@ -18,6 +19,8 @@ local Button = require(script.Parent.Parent.Ui.Components.Button)
 local Panel = require(script.Parent.Parent.Ui.Components.Panel)
 local MobileLayout = require(script.Parent.MobileLayout)
 local SoundController = require(script.Parent.SoundController)
+local CameraController = require(script.Parent.CameraController)
+local ItemModels = require(ReplicatedStorage.Shared.ItemModels)
 local NotifyController = require(script.Parent.NotifyController)
 
 type CrateDef = Types.CrateDef
@@ -27,7 +30,7 @@ local CrateController = {}
 local FULL_MESSAGE = "Backpack full, sell something first"
 local CARD_W, CARD_H = 270, 450
 
-type Card = { frame: Frame, buy: TextButton, reason: TextLabel, crate: CrateDef }
+type Card = { frame: Frame, box: Frame, buy: TextButton, reason: TextLabel, crate: CrateDef }
 local cards: { Card } = {}
 local list: UIListLayout
 local scroller: ScrollingFrame
@@ -100,7 +103,12 @@ local function buildCard(crate: CrateDef, order: number): Card
 	})
 	Theme.corner(box, 12)
 	Theme.stroke(box, color:Lerp(Color3.new(1, 1, 1), 0.4), 3)
-	Theme.label({ Text = "📦", TextSize = 52, Size = UDim2.fromScale(1, 1), Parent = box })
+	Theme.icon("crate", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.75, 0.75),
+		Parent = box,
+	})
 	Theme.label({
 		Name = "Name",
 		Text = crate.name,
@@ -112,7 +120,7 @@ local function buildCard(crate: CrateDef, order: number): Card
 	})
 	Theme.label({
 		Name = "Price",
-		Text = "💰 " .. Format.coins(crate.price),
+		Text = Theme.emoji("coin") .. " " .. Format.coins(crate.price),
 		FontFace = Theme.titleFont,
 		TextSize = Theme.text.body,
 		TextColor3 = Theme.hex("#FFD93D"),
@@ -189,7 +197,7 @@ local function buildCard(crate: CrateDef, order: number): Card
 		size = UDim2.new(1, -24, 0, 48),
 		position = UDim2.new(0.5, 0, 0, 260),
 		anchor = Vector2.new(0.5, 0),
-		color = Theme.colors.border,
+		color = Theme.colors.surface,
 		textSize = Theme.text.small,
 		parent = frame,
 		onClick = function()
@@ -197,7 +205,7 @@ local function buildCard(crate: CrateDef, order: number): Card
 			oddsToggle.Text = if odds.Visible then "Odds ▴" else "Odds ▾"
 		end,
 	})
-	return { frame = frame, buy = buy, reason = reason, crate = crate }
+	return { frame = frame, box = box, buy = buy, reason = reason, crate = crate }
 end
 
 -- Opening overlay ----------------------------------------------------------
@@ -251,10 +259,7 @@ local function flash()
 	tween:Play()
 end
 
-local function closeOverlay()
-	overlay.Visible = false
-	clearStage()
-end
+local closeOverlay: () -> ()
 
 local function showResult(crate: CrateDef, uid: string, itemId: string)
 	clearStage()
@@ -310,7 +315,7 @@ local function showResult(crate: CrateDef, uid: string, itemId: string)
 		ZIndex = Theme.z.overlay + 3,
 		Parent = banner,
 	})
-	TweenService:Create(banner, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Position = UDim2.fromScale(0.5, 0.25) })
+	TweenService:Create(banner, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Position = UDim2.fromScale(0.5, 0.1) })
 		:Play()
 
 	local name = Theme.label({
@@ -321,13 +326,18 @@ local function showResult(crate: CrateDef, uid: string, itemId: string)
 		TextColor3 = color,
 		TextStrokeTransparency = 0.3,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.42),
+		Position = UDim2.fromScale(0.5, 0.66),
 		Size = UDim2.fromOffset(700, 70),
 		ZIndex = Theme.z.overlay + 3,
-		TextTransparency = 1,
 		Parent = stage,
 	})
-	TweenService:Create(name, TweenInfo.new(0.3), { TextTransparency = 0 }):Play()
+	-- the name stamps onto the screen
+	local stamp = Create("UIScale", { Scale = 2.6, Parent = name })
+	TweenService:Create(
+		stamp,
+		TweenInfo.new(Theme.config.crateCinematic.stampSeconds, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Scale = 1 }
+	):Play()
 	Theme.label({
 		Name = "Income",
 		Text = Format.perSecond(def.incomePerSecond),
@@ -335,7 +345,7 @@ local function showResult(crate: CrateDef, uid: string, itemId: string)
 		TextSize = Theme.text.title,
 		TextColor3 = Theme.hex("#FFD93D"),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.52),
+		Position = UDim2.fromScale(0.5, 0.74),
 		Size = UDim2.fromOffset(400, 40),
 		ZIndex = Theme.z.overlay + 3,
 		Parent = stage,
@@ -377,7 +387,7 @@ local function showResult(crate: CrateDef, uid: string, itemId: string)
 	Button.new({
 		text = "Keep in backpack",
 		size = UDim2.fromOffset(220, 58),
-		color = Theme.colors.border,
+		color = Theme.colors.surface,
 		layoutOrder = 2,
 		parent = row,
 		onClick = closeOverlay,
@@ -412,29 +422,87 @@ local function showResult(crate: CrateDef, uid: string, itemId: string)
 	end
 end
 
+-- 3D stage: a crate in a ViewportFrame, the camera swoops in, the crate shakes
+-- while its glow teases rarity colours, then the lid flies off and the item rises.
+local function crateModel(color: Color3): (Model, Part, Part, Part)
+	local model = Instance.new("Model")
+	local function block(name: string, size: Vector3, cf: CFrame, c: Color3, material: Enum.Material): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.Size = size
+		p.CFrame = cf
+		p.Color = c
+		p.Material = material
+		p.Parent = model
+		return p
+	end
+	local body = block("Body", Vector3.new(4, 3, 4), CFrame.new(0, 1.5, 0), color, Enum.Material.WoodPlanks)
+	local lid = block(
+		"Lid",
+		Vector3.new(4.3, 0.6, 4.3),
+		CFrame.new(0, 3.3, 0),
+		color:Lerp(Color3.new(0, 0, 0), 0.25),
+		Enum.Material.Wood
+	)
+	local glow =
+		block("Glow", Vector3.new(4.5, 3.9, 4.5), CFrame.new(0, 1.95, 0), Color3.new(1, 1, 1), Enum.Material.Neon)
+	glow.Transparency = 1
+	return model, body, lid, glow
+end
+
+local viewport: ViewportFrame? = nil
+
+local function tweenWait(inst: Instance, seconds: number, goal: { [string]: any }, style: Enum.EasingStyle?)
+	local tween = TweenService:Create(inst, TweenInfo.new(seconds, style or Enum.EasingStyle.Quad), goal)
+	tween:Play()
+	if not skipRequested then
+		task.wait(seconds)
+	end
+end
+
+closeOverlay = function()
+	overlay.Visible = false
+	clearStage()
+	CameraController.cinematic(false)
+	if viewport then
+		viewport:Destroy()
+		viewport = nil
+	end
+end
+
 playOpening = function(crate: CrateDef, uid: string, itemId: string)
 	skipRequested = false
 	clearStage()
 	overlay.Visible = true
-	local color = Theme.hex(crate.color)
-	local box = Create("Frame", {
-		Name = "CrateBox",
-		BackgroundColor3 = color,
+	CameraController.cinematic(true)
+	local cfg = Theme.config.crateCinematic
+	local def = Items.byId[itemId]
+	local rarityColor = Theme.rarity(def.rarity)
+	local legendary = def.rarity == "Legendary"
+
+	if viewport then
+		viewport:Destroy()
+	end
+	local vp = Create("ViewportFrame", {
+		Name = "CrateStage",
+		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.45),
-		Size = UDim2.fromOffset(180, 180),
+		Size = UDim2.fromScale(0.7, 0.75),
+		Ambient = Color3.fromRGB(120, 110, 150),
+		LightColor = Color3.fromRGB(255, 220, 180),
+		LightDirection = Vector3.new(-1, -2, -1),
 		ZIndex = Theme.z.overlay + 1,
-		Parent = stage,
+		Parent = overlay,
 	})
-	Theme.corner(box, 16)
-	Theme.stroke(box, color:Lerp(Color3.new(1, 1, 1), 0.5), 4)
-	Theme.label({
-		Text = "📦",
-		TextSize = 100,
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = Theme.z.overlay + 1,
-		Parent = box,
-	})
+	viewport = vp
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = 40
+	camera.Parent = vp
+	vp.CurrentCamera = camera
+	local model, body, lid, glow = crateModel(Theme.hex(crate.color))
+	model.Parent = vp
 	Theme.label({
 		Name = "Hint",
 		Text = "Tap to skip",
@@ -448,26 +516,116 @@ playOpening = function(crate: CrateDef, uid: string, itemId: string)
 	})
 
 	task.spawn(function()
-		local duration = Theme.config.crateShakeSeconds
+		local focus = Vector3.new(0, 1.8, 0)
+		-- 1. camera swoops from high and wide to a close-up
+		camera.CFrame = CFrame.lookAt(Vector3.new(14, 14, 18), focus)
+		tweenWait(camera, cfg.swoopSeconds, { CFrame = CFrame.lookAt(Vector3.new(4, 4, 9), focus) })
+
+		-- 2. shake builds while the glow teases rarity colours, pausing longer on the real one
+		local teases: { Color3 } = { Color3.new(1, 1, 1) }
+		for i = 1, cfg.teaseSteps do
+			table.insert(teases, Theme.rarity(Rarities.order[(i - 1) % #Rarities.order + 1]))
+		end
+		local sort = Rarities.byId[def.rarity].sortOrder
+		if sort < Rarities.fancyFromSortOrder and math.random() < cfg.nearMissChance then
+			table.insert(teases, Theme.rarity("Epic")) -- near miss (cosmetic only)
+			table.insert(teases, Theme.rarity(if math.random() < 0.5 then "Legendary" else "Epic"))
+		end
+		table.insert(teases, rarityColor)
 		local start = os.clock()
+		local total = Theme.config.crateShakeSeconds + cfg.finalPause
+		local step = 0
 		local nextSound = 0
 		local pitch = 1
-		while os.clock() - start < duration and not skipRequested do
-			local t = (os.clock() - start) / duration
-			box.Rotation = math.sin(os.clock() * 40) * (4 + 10 * t)
-			box.Position = UDim2.new(0.5, math.random(-4, 4) * t, 0.45, math.random(-4, 4) * t)
+		while os.clock() - start < total and not skipRequested do
+			local t = (os.clock() - start) / total
+			local index = math.min(#teases, 1 + math.floor((t ^ 0.7) * #teases))
+			if index ~= step then
+				step = index
+				glow.Color = teases[index]
+			end
+			glow.Transparency = 0.85 - 0.45 * t
+			local wobble = math.sin(os.clock() * 45) * (2 + 10 * t)
+			body.CFrame = CFrame.new(0, 1.5, 0) * CFrame.Angles(0, 0, math.rad(wobble))
+			lid.CFrame = body.CFrame * CFrame.new(0, 1.8, 0)
+			glow.CFrame = body.CFrame * CFrame.new(0, 0.45, 0)
 			if os.clock() - start >= nextSound then
 				SoundController.play("crateShake", pitch)
 				pitch += 0.15
-				nextSound += duration / 4
+				nextSound += total / 5
 			end
 			task.wait()
 		end
 		if not overlay.Visible then
 			return
 		end
+
+		-- 3. Legendary: the screen goes dark, a heartbeat, then a golden explosion
+		if legendary and not skipRequested then
+			local dark = Create("Frame", {
+				BackgroundColor3 = Color3.new(0, 0, 0),
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = Theme.z.overlay + 6,
+				Parent = overlay,
+			})
+			SoundController.play("heartbeat")
+			task.wait(cfg.darkSeconds)
+			dark:Destroy()
+		end
+
+		-- 4. burst: lid flies off, the item rises in a beam of its rarity colour and spins
+		SoundController.play("lidPop")
+		glow.Transparency = 1
+		TweenService:Create(lid, TweenInfo.new(cfg.lidSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.new(3, 9, -4) * CFrame.Angles(math.rad(120), math.rad(40), 0),
+			Transparency = 1,
+		}):Play()
+		local beam = Instance.new("Part")
+		beam.Anchored = true
+		beam.Shape = Enum.PartType.Cylinder
+		beam.Material = Enum.Material.Neon
+		beam.Color = rarityColor
+		beam.Transparency = 0.5
+		beam.Size = Vector3.new(20, 2.6, 2.6)
+		beam.CFrame = CFrame.new(0, 12, 0) * CFrame.Angles(0, 0, math.rad(90))
+		beam.Parent = vp
+		local item = ItemModels.build(itemId, { visual = true })
+		item.Parent = vp
+		local rise = 0
+		local spinStart = os.clock()
+		local conn: RBXScriptConnection
+		conn = RunService.RenderStepped:Connect(function(dt: number)
+			if not item.Parent then
+				conn:Disconnect()
+				return
+			end
+			rise = math.min(1, rise + dt / cfg.riseSeconds)
+			local spin = (os.clock() - spinStart) * math.rad(90)
+			item:PivotTo(CFrame.new(0, 2.5 + 2.5 * rise, 0) * CFrame.Angles(0, spin, 0))
+			if legendary then
+				-- the camera orbits the item
+				local a = math.rad(cfg.orbitSpeed) * (os.clock() - spinStart)
+				camera.CFrame = CFrame.lookAt(Vector3.new(math.sin(a) * 9, 6, math.cos(a) * 9), Vector3.new(0, 5, 0))
+			end
+		end)
+		if not legendary then
+			TweenService:Create(camera, TweenInfo.new(cfg.riseSeconds), {
+				CFrame = CFrame.lookAt(Vector3.new(4, 6, 10), Vector3.new(0, 4.5, 0)),
+			}):Play()
+		end
 		showResult(crate, uid, itemId)
 	end)
+end
+
+-- Affordable crate cards rattle now and then while the shop is open.
+local function rattleCards()
+	local cfg = Theme.config
+	local t = os.clock() % cfg.crateRattleEvery
+	local shaking = t < cfg.crateRattleSeconds
+	for i, card in cards do
+		local ok = Panel.isOpen("CrateShop") and canBuy(card.crate)
+		card.box.Rotation = if ok and shaking then math.sin(os.clock() * 50 + i) * cfg.crateRattleDegrees else 0
+	end
 end
 
 function CrateController.isOpening(): boolean
@@ -506,6 +664,7 @@ function CrateController.start()
 	end)
 	panel.onOpen = refreshCards
 	State.onChange(refreshCards)
+	RunService.Heartbeat:Connect(rattleCards)
 
 	local root = MobileLayout.root("OverlayGui", 30, true)
 	overlay = Create("TextButton", {

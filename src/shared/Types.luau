@@ -37,6 +37,7 @@ export type PlayerData = {
 	tutorialDone: boolean,
 	lastOnline: number,
 	stats: Stats,
+	tools: { [string]: number }, -- Chase.tools id -> how many you carry
 }
 
 -- What the client receives (StateSync, and any subset in StateDelta).
@@ -51,6 +52,7 @@ export type PublicState = {
 	registerCap: number,
 	tutorialDone: boolean,
 	stats: Stats,
+	tools: { [string]: number },
 }
 
 export type StateDelta = {
@@ -64,6 +66,7 @@ export type StateDelta = {
 	registerCap: number?,
 	tutorialDone: boolean?,
 	stats: Stats?,
+	tools: { [string]: number }?,
 }
 
 export type RarityDef = {
@@ -95,10 +98,22 @@ export type ParticleDesc = {
 	size: number,
 }
 
+-- Client-side idle motion for some of an item's parts (its "personality").
+-- style: sway | tilt | turn | flap | wave | spin | crank | bounce | hop | slide | vibrate | twitch
+-- amount: degrees for rotations, studs for moves. pivot: rotation point, offset from the part centre.
+export type IdleDesc = {
+	style: string,
+	parts: { number },
+	amount: number,
+	speed: number,
+	pivot: { number }?,
+}
+
 export type ModelDesc = {
 	parts: { PartDesc },
 	particle: ParticleDesc?,
 	spin: number?, -- degrees per second around Y
+	idle: { IdleDesc }?,
 }
 
 export type ItemDef = {
@@ -148,6 +163,35 @@ export type StealStatePayload = {
 	itemId: string,
 	otherUserId: number, -- 0 when the other side is an NPC merchant
 	deadline: number?, -- workspace:GetServerTimeNow() based
+}
+
+-- Broadcast to everyone so every client can play the drama. Cosmetic only.
+-- kind "deliver": userId = thief, otherUserId = victim (0 = NPC), stallIndex = thief's stall, slot = where it landed
+-- kind "catch": userId = thief, otherUserId = catcher, stallIndex/slot = where the item goes back
+-- kind "legendaryPull": userId = the player who pulled it
+export type MomentPayload = {
+	kind: string,
+	userId: number,
+	otherUserId: number?,
+	itemId: string?,
+	stallIndex: number?,
+	slot: number?,
+	position: Vector3?,
+}
+
+-- Heist replay: thief (a) and victim (b) positions over the last few seconds.
+export type ReplayPayload = {
+	kind: string, -- "deliver" | "catch"
+	itemId: string,
+	frames: { { t: number, a: Vector3, b: Vector3? } },
+}
+
+-- End-of-night summary (every 15 minutes). Any field is nil if nobody qualified.
+export type SummaryEntry = { userId: number, name: string, count: number?, itemId: string? }
+export type SummaryPayload = {
+	bestThief: SummaryEntry?,
+	bestDefender: SummaryEntry?,
+	biggestSteal: SummaryEntry?,
 }
 
 export type OfflinePayload = { amount: number, seconds: number }

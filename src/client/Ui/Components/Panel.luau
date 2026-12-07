@@ -39,6 +39,30 @@ function Panel.new(name: string, title: string, desktopSize: Vector2): PanelObje
 		ZIndex = Theme.z.panel,
 		Parent = root,
 	})
+	-- Paper-lantern header: red with a warm glow in the middle and a gold underline
+	local header = Create("Frame", {
+		Name = "Header",
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		Size = UDim2.new(1, 0, 0, Theme.config.headerHeight),
+		Parent = frame,
+	})
+	Theme.corner(header)
+	Create("UIGradient", {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Theme.colors.header),
+			ColorSequenceKeypoint.new(0.5, Theme.colors.headerGlow),
+			ColorSequenceKeypoint.new(1, Theme.colors.header),
+		}),
+		Parent = header,
+	})
+	Create("Frame", {
+		Name = "Trim",
+		BackgroundColor3 = Theme.colors.border,
+		BorderSizePixel = 0,
+		Position = UDim2.new(0, 0, 1, -2),
+		Size = UDim2.new(1, 0, 0, 2),
+		Parent = header,
+	})
 	local titleLabel = Theme.label({
 		Name = "Title",
 		Text = title,
@@ -70,7 +94,7 @@ function Panel.new(name: string, title: string, desktopSize: Vector2): PanelObje
 		size = UDim2.fromOffset(52, 52),
 		position = UDim2.new(1, -8, 0, 6),
 		anchor = Vector2.new(1, 0),
-		color = Theme.colors.border,
+		color = Theme.colors.surface,
 		textSize = Theme.text.big,
 		parent = frame,
 		onClick = function()

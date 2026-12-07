@@ -3,6 +3,7 @@
 -- left button rail with red "something to do" dots, and the Lock button
 -- (Ready / Locked / Cooldown, radial countdown, L key, above the jump button on phones).
 local GuiService = game:GetService("GuiService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -38,7 +39,7 @@ local shieldBadge: Frame
 local shieldLabel: TextLabel
 local dots: { [string]: Frame } = {}
 local lockRing: ProgressRing.Ring
-local lockIcon: TextLabel
+local lockIcon: GuiObject
 local lockText: TextLabel
 local lockStroke: UIStroke
 
@@ -51,10 +52,8 @@ local function buildTopBar(root: Frame)
 		ZIndex = Theme.z.hud,
 		Parent = root,
 	})
-	Theme.label({
+	Theme.icon("coin", {
 		Name = "CoinIcon",
-		Text = "💰",
-		TextSize = 34,
 		Position = UDim2.fromOffset(10, 4),
 		Size = UDim2.fromOffset(44, 44),
 		Parent = bar,
@@ -91,7 +90,7 @@ local function buildTopBar(root: Frame)
 	shieldBadge.BackgroundColor3 = Theme.colors.shield:Lerp(Color3.new(0, 0, 0), 0.55)
 	shieldLabel = Theme.label({
 		Name = "Text",
-		Text = "🛡 Shield 0:00",
+		Text = Theme.emoji("shield") .. " Shield 0:00",
 		FontFace = Theme.titleFont,
 		TextSize = Theme.text.small,
 		TextColor3 = Theme.colors.shield:Lerp(Color3.new(1, 1, 1), 0.5),
@@ -99,15 +98,65 @@ local function buildTopBar(root: Frame)
 		Parent = shieldBadge,
 	})
 
+	Create("UIScale", { Parent = coinsLabel })
+
 	coinsValue.Changed:Connect(function(value)
 		coinsLabel.Text = Format.coins(value)
 	end)
 end
 
+-- Coins fly from the register into the counter after a collect -----------
+
+local hudRoot: Frame
+local lastCollect: { position: Vector3, time: number }? = nil
+
+local function flyCoins(world: Vector3)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local cfg = Theme.config
+	local scale = hudRoot.AbsoluteSize.X / math.max(hudRoot.Size.X.Offset, 1)
+	local screen, visible = camera:WorldToScreenPoint(world)
+	local from = if visible
+		then (Vector2.new(screen.X, screen.Y) - hudRoot.AbsolutePosition) / scale
+		else hudRoot.AbsoluteSize / 2 / scale
+	local target = (
+		coinsLabel.AbsolutePosition
+		- hudRoot.AbsolutePosition
+		+ Vector2.new(20, coinsLabel.AbsoluteSize.Y / 2)
+	) / scale
+	local punch = coinsLabel:FindFirstChildOfClass("UIScale") :: UIScale
+	for i = 1, cfg.coinFlyCount do
+		local jitter = Vector2.new(math.random(-30, 30), math.random(-30, 30))
+		local coin = Theme.icon("coin", {
+			Name = "FlyingCoin",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(28, 28),
+			Position = UDim2.fromOffset(from.X + jitter.X, from.Y + jitter.Y),
+			ZIndex = Theme.z.overlay,
+			Parent = hudRoot,
+		})
+		task.delay((i - 1) * cfg.coinFlyStagger, function()
+			local tween = TweenService:Create(
+				coin,
+				TweenInfo.new(cfg.coinFlySeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Position = UDim2.fromOffset(target.X, target.Y), Size = UDim2.fromOffset(18, 18) }
+			)
+			tween.Completed:Once(function()
+				coin:Destroy()
+				punch.Scale = 1.25
+				TweenService:Create(punch, TweenInfo.new(0.15), { Scale = 1 }):Play()
+			end)
+			tween:Play()
+		end)
+	end
+end
+
 local RAIL = {
-	{ name = "Crates", icon = "📦", panel = "CrateShop" },
-	{ name = "My Stall", icon = "🏮", panel = "MyStall" },
-	{ name = "Upgrades", icon = "⬆️", panel = "Upgrades" },
+	{ name = "Crates", icon = "crate", panel = "CrateShop" },
+	{ name = "My Stall", icon = "stall", panel = "MyStall" },
+	{ name = "Upgrades", icon = "upgrade", panel = "Upgrades" },
 }
 
 local function buildRail(root: Frame)
@@ -128,7 +177,7 @@ local function buildRail(root: Frame)
 	for i, entry in RAIL do
 		local button = Button.new({
 			name = entry.name,
-			text = entry.icon .. "  " .. entry.name,
+			text = entry.name,
 			size = UDim2.fromOffset(160, 60),
 			color = Theme.colors.panel,
 			layoutOrder = i,
@@ -139,7 +188,14 @@ local function buildRail(root: Frame)
 		})
 		button.TextXAlignment = Enum.TextXAlignment.Left
 		Theme.stroke(button)
-		Create("UIPadding", { PaddingLeft = UDim.new(0, 12), Parent = button })
+		Create("UIPadding", { PaddingLeft = UDim.new(0, 52), Parent = button })
+		Theme.icon(entry.icon, {
+			Name = "Icon",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, -42, 0.5, 0),
+			Size = UDim2.fromOffset(34, 34),
+			Parent = button,
+		})
 		local dot = Create("Frame", {
 			Name = "Dot",
 			AnchorPoint = Vector2.new(0.5, 0.5),
@@ -161,13 +217,15 @@ local function buildRail(root: Frame)
 		for i, entry in RAIL do
 			local button = HudController.railButtons[entry.name]
 			button.Size = UDim2.fromOffset(w, if compact then 64 else 60)
-			button.Text = if compact then entry.icon else entry.icon .. "  " .. entry.name
-			button.TextXAlignment = if compact then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left
-			button.TextSize = if compact then 30 else Theme.text.body
+			button.Text = if compact then "" else entry.name
 			local pad = button:FindFirstChildOfClass("UIPadding")
 			if pad then
-				pad.PaddingLeft = UDim.new(0, if compact then 0 else 12)
+				pad.PaddingLeft = UDim.new(0, if compact then 0 else 52)
 			end
+			local icon = button:FindFirstChild("Icon") :: GuiObject
+			icon.AnchorPoint = if compact then Vector2.new(0.5, 0.5) else Vector2.new(0, 0.5)
+			icon.Position = if compact then UDim2.fromScale(0.5, 0.5) else UDim2.new(0, -42, 0.5, 0)
+			icon.Size = UDim2.fromOffset(if compact then 40 else 34, if compact then 40 else 34)
 			local _ = i
 		end
 	end)
@@ -247,10 +305,8 @@ local function buildLockButton(root: Frame)
 	lockStroke = Theme.stroke(button, Theme.colors.lockReady, 3)
 	lockRing = ProgressRing.new(Theme.colors.lockActive, Theme.colors.panel, 0.22)
 	lockRing.frame.Parent = button
-	lockIcon = Theme.label({
+	lockIcon = Theme.icon("unlock", {
 		Name = "Icon",
-		Text = "🔓",
-		TextSize = 40,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.42),
 		Size = UDim2.fromScale(0.6, 0.5),
@@ -300,7 +356,7 @@ local function updateLockButton()
 		local left = math.max(0, lockEnds - now)
 		lockRing.setColor(Theme.colors.lockActive)
 		lockRing.set(left / duration)
-		lockIcon.Text = "🔒"
+		Theme.setIcon(lockIcon, "lock")
 		lockText.Text = Format.timer(left)
 		lockStroke.Color = Theme.colors.lockActive
 		HudController.lockButton.BackgroundColor3 = Theme.colors.lockActive:Lerp(Theme.colors.panel, 0.6)
@@ -308,13 +364,13 @@ local function updateLockButton()
 		local left = cdEnds - now
 		lockRing.setColor(Theme.colors.lockCooldown)
 		lockRing.set(left / cooldown)
-		lockIcon.Text = "🔒"
+		Theme.setIcon(lockIcon, "lock")
 		lockText.Text = math.ceil(left) .. "s"
 		lockStroke.Color = Theme.colors.lockCooldown
 		HudController.lockButton.BackgroundColor3 = Theme.colors.panel
 	else
 		lockRing.set(0)
-		lockIcon.Text = "🔓"
+		Theme.setIcon(lockIcon, "unlock")
 		lockText.Text = "LOCK"
 		lockStroke.Color = Theme.colors.lockReady
 		HudController.lockButton.BackgroundColor3 = Theme.colors.lockReady:Lerp(Theme.colors.panel, 0.45)
@@ -358,18 +414,33 @@ local function updateTop(animate: boolean)
 	end
 	incomeLabel.Text = Format.perSecond(s.incomePerSecond)
 	shieldBadge.Visible = s.shieldSecondsLeft > 0
-	shieldLabel.Text = "🛡 Shield " .. Format.timer(s.shieldSecondsLeft)
+	shieldLabel.Text = Theme.emoji("shield") .. " Shield " .. Format.timer(s.shieldSecondsLeft)
 end
 
 function HudController.start()
 	local root = MobileLayout.root("HudGui", 1)
+	hudRoot = root
 	buildTopBar(root)
 	buildRail(root)
 	buildLockButton(root)
 
-	State.onChange(function(changed)
+	State.onChange(function(changed, previous)
 		updateTop(changed.coins == true and not changed.items)
 		updateDots()
+		local s = State.get()
+		local collect = lastCollect
+		if changed.coins and collect and s and type(previous.coins) == "number" and s.coins > previous.coins then
+			if os.clock() - collect.time < 2 then
+				flyCoins(collect.position)
+			end
+			lastCollect = nil
+		end
+	end)
+	ProximityPromptService.PromptTriggered:Connect(function(prompt)
+		local point = prompt.Parent
+		if prompt:GetAttribute("Kind") == "collect" and point and point:IsA("Attachment") then
+			lastCollect = { position = point.WorldPosition, time = os.clock() }
+		end
 	end)
 	local s = State.get()
 	if s then

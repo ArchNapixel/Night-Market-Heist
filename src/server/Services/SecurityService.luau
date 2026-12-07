@@ -1,6 +1,8 @@
 --!strict
 -- Intruder detection (camera alerts), ejecting non-owners from locked stalls,
--- and movement sanity checks for players carrying a stolen item.
+-- and movement sanity checks for players carrying a stolen item. The check
+-- allows the player's current speed cap (MoveCap, set by MovementService) plus
+-- any per-move allowance granted for a dash, vault, slide or climb (Config/Chase).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -8,6 +10,7 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Upgrades = require(ReplicatedStorage.Shared.Config.Upgrades)
 local StealConfig = require(ReplicatedStorage.Shared.Config.Steal)
+local ChaseConfig = require(ReplicatedStorage.Shared.Config.Chase)
 local StallService = require(script.Parent.StallService)
 local MapService = require(script.Parent.MapService)
 local Analytics = require(script.Parent.AnalyticsService)
@@ -20,8 +23,10 @@ SecurityService.hooks = {
 }
 
 type Sample = { position: Vector3, time: number }
+type Grant = { studs: number, untilTime: number }
 
 local samples: { [Player]: Sample } = {}
+local grants: { [Player]: { Grant } } = {}
 local insideByStall: { [number]: { [Player]: boolean } } = {}
 local lastAlert: { [number]: { [Player]: number } } = {}
 
@@ -46,6 +51,29 @@ function SecurityService.resetBaseline(player: Player)
 	end
 end
 
+-- Extra distance allowed for a short time after an approved move (dash, vault...).
+function SecurityService.grant(player: Player, studs: number)
+	local list = grants[player] or {}
+	grants[player] = list
+	table.insert(list, { studs = studs, untilTime = os.clock() + ChaseConfig.allowanceSeconds })
+end
+
+local function granted(player: Player, now: number): number
+	local list = grants[player]
+	if not list then
+		return 0
+	end
+	local total = 0
+	for i = #list, 1, -1 do
+		if now > list[i].untilTime then
+			table.remove(list, i)
+		else
+			total += list[i].studs
+		end
+	end
+	return total
+end
+
 -- Server-side teleport that the carry sanity check knows about.
 function SecurityService.teleport(player: Player, cframe: CFrame)
 	local character = player.Character
@@ -56,12 +84,18 @@ function SecurityService.teleport(player: Player, cframe: CFrame)
 	samples[player] = { position = cframe.Position, time = os.clock() }
 end
 
+-- Out of a locked stall. ShovedAt lets every client play the tumble.
+local function shove(player: Player, stall: StallService.Stall)
+	player:SetAttribute("ShovedAt", workspace:GetServerTimeNow())
+	SecurityService.teleport(player, MapService.outsideEntrance(stall.parts))
+end
+
 function SecurityService.ejectIntruders(stall: StallService.Stall)
 	for _, player in Players:GetPlayers() do
 		if player ~= stall.owner then
 			local root = rootOf(player)
 			if root and MapService.isInside(stall.parts.zone, root.Position) then
-				SecurityService.teleport(player, MapService.outsideEntrance(stall.parts))
+				shove(player, stall)
 			end
 		end
 	end
@@ -81,9 +115,9 @@ local function sanityCheck()
 		end
 		if last then
 			local dt = now - last.time
-			local speed = player:GetAttribute("CarrySpeed")
-			local carrySpeed = if type(speed) == "number" then speed else StealConfig.carrySpeed
-			local allowed = carrySpeed * dt * StealConfig.sanityMultiplier + StealConfig.sanitySlack
+			local cap = player:GetAttribute("MoveCap")
+			local speed = if type(cap) == "number" and cap > 0 then cap else StealConfig.carrySpeed
+			local allowed = speed * dt * StealConfig.sanityMultiplier + StealConfig.sanitySlack + granted(player, now)
 			local moved = (flat(root.Position) - flat(last.position)).Magnitude
 			if moved > allowed then
 				Analytics.suspicious(
@@ -121,11 +155,12 @@ local function intruderCheck()
 					continue
 				end
 				if locked then
-					SecurityService.teleport(player, MapService.outsideEntrance(stall.parts))
+					shove(player, stall)
 					continue
 				end
 				nowInside[player] = true
-				if not inside[player] and camera >= 1 then
+				-- Cameras go offline during a Blackout (EventService)
+				if not inside[player] and camera >= 1 and workspace:GetAttribute("CamerasOffline") ~= true then
 					local alerts = lastAlert[stall.index] or {}
 					lastAlert[stall.index] = alerts
 					local last = alerts[player]
@@ -144,6 +179,7 @@ end
 function SecurityService.init()
 	Players.PlayerRemoving:Connect(function(player)
 		samples[player] = nil
+		grants[player] = nil
 		for _, set in insideByStall do
 			set[player] = nil
 		end

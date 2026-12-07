@@ -12,6 +12,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Items = require(ReplicatedStorage.Shared.Config.Items)
 local Upgrades = require(ReplicatedStorage.Shared.Config.Upgrades)
 local EconomyConfig = require(ReplicatedStorage.Shared.Config.Economy)
+local ChaseConfig = require(ReplicatedStorage.Shared.Config.Chase)
 local Economy = require(ReplicatedStorage.Shared.Util.Economy)
 local Analytics = require(script.Parent.AnalyticsService)
 local Remotes = require(script.Parent.Parent.Remotes)
@@ -44,6 +45,7 @@ local function template(): PlayerData
 		tutorialDone = false,
 		lastOnline = 0,
 		stats = { cratesOpened = 0, steals = 0, timesRobbed = 0, catches = 0, coinsEarned = 0 },
+		tools = {},
 	}
 end
 DataService.template = template
@@ -153,6 +155,16 @@ local function sanitize(data: PlayerData, who: string)
 		catches = math.max(0, finiteNumber(stats.catches, 0)),
 		coinsEarned = math.max(0, finiteNumber(stats.coinsEarned, 0)),
 	}
+	local tools: { [string]: number } = {}
+	if type(data.tools) == "table" then
+		for id, count in data.tools do
+			local n = math.floor(finiteNumber(count, 0))
+			if type(id) == "string" and ChaseConfig.tools[id] and n > 0 then
+				tools[id] = math.min(n, ChaseConfig.toolMax)
+			end
+		end
+	end
+	data.tools = tools
 end
 DataService.sanitize = sanitize
 
@@ -167,6 +179,13 @@ end
 
 -- Called (in REVERSE registration order, so higher layers tear down first)
 -- when a player leaves, before their profile is saved and released.
+local tutorialDoneCallbacks: { (Player) -> () } = {}
+
+-- The tutorial just ended (NpcThiefService stages the first heist).
+function DataService.onTutorialDone(callback: (Player) -> ())
+	table.insert(tutorialDoneCallbacks, callback)
+end
+
 function DataService.onReleasing(callback: (Player) -> ())
 	table.insert(releasingCallbacks, callback)
 end
@@ -210,6 +229,7 @@ local function publicState(data: PlayerData): Types.PublicState
 		registerCap = Economy.registerCap(income),
 		tutorialDone = data.tutorialDone,
 		stats = data.stats,
+		tools = data.tools,
 	}
 end
 
@@ -406,6 +426,9 @@ function DataService.init()
 		if step == TUTORIAL_LAST_STEP then
 			data.tutorialDone = true
 			DataService.push(player, { "tutorialDone" })
+			for _, callback in tutorialDoneCallbacks do
+				task.spawn(callback, player)
+			end
 		end
 	end)
 end
