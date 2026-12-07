@@ -49,7 +49,7 @@ local function refresh()
 			Button.setDisabled(row.button, true)
 		else
 			row.nextText.Text = "Next: " .. nextDef.text
-			row.price.Text = "🪙 " .. Format.coins(nextDef.cost)
+			row.price.Text = "💰 " .. Format.coins(nextDef.cost)
 			row.button.Text = "Upgrade"
 			Button.setDisabled(row.button, s.coins < nextDef.cost)
 		end

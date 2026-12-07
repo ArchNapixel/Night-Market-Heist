@@ -85,7 +85,7 @@ local function renderDisplay()
 				Parent = card,
 			})
 			Theme.label({
-				Text = "🪙 " .. Format.coins(level and level.cost or 0),
+				Text = "💰 " .. Format.coins(level and level.cost or 0),
 				FontFace = Theme.titleFont,
 				TextColor3 = Theme.hex("#FFD93D"),
 				TextSize = Theme.text.small,

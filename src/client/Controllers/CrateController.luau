@@ -112,7 +112,7 @@ local function buildCard(crate: CrateDef, order: number): Card
 	})
 	Theme.label({
 		Name = "Price",
-		Text = "🪙 " .. Format.coins(crate.price),
+		Text = "💰 " .. Format.coins(crate.price),
 		FontFace = Theme.titleFont,
 		TextSize = Theme.text.body,
 		TextColor3 = Theme.hex("#FFD93D"),

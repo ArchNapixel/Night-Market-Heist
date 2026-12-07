@@ -53,7 +53,7 @@ local function buildTopBar(root: Frame)
 	})
 	Theme.label({
 		Name = "CoinIcon",
-		Text = "🪙",
+		Text = "💰",
 		TextSize = 34,
 		Position = UDim2.fromOffset(10, 4),
 		Size = UDim2.fromOffset(44, 44),

@@ -90,9 +90,12 @@ function ItemModels.build(itemId: string, opts: { carried: boolean? }?): Model
 		if carried then
 			part.Anchored = false
 			part.Massless = true
-			local weld = Instance.new("WeldConstraint")
+			-- Classic Weld with a fixed offset (like accessories): no dependency on
+			-- where the parts happen to be when the weld becomes active.
+			local weld = Instance.new("Weld")
 			weld.Part0 = root
 			weld.Part1 = part
+			weld.C0 = part.CFrame -- root sits at the origin here, so this is the offset
 			weld.Parent = part
 		end
 		part.Parent = model

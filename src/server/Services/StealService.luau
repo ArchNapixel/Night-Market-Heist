@@ -46,7 +46,7 @@ type Carry = {
 	connections: { RBXScriptConnection },
 }
 
-type Hold = { prompt: ProximityPrompt, time: number }
+type Hold = { prompt: ProximityPrompt, time: number, ended: number? }
 
 local StealService = {}
 
@@ -348,9 +348,11 @@ local function startCarry(thief: Player, stall: Stall, slot: number, uid: string
 	local model = ItemModels.build(itemId, { carried = true })
 	model.Name = "CarriedItem"
 	model:PivotTo(head.CFrame * CFrame.new(0, StealConfig.carryHeight, 0))
-	local weld = Instance.new("WeldConstraint")
+	local weld = Instance.new("Weld")
+	weld.Name = "CarryWeld"
 	weld.Part0 = head
 	weld.Part1 = model.PrimaryPart :: BasePart
+	weld.C0 = CFrame.new(0, StealConfig.carryHeight, 0)
 	weld.Parent = model
 	model.Parent = character
 	carry.model = model
@@ -457,7 +459,7 @@ local function onTriggered(
 	holds[player] = nil
 	local required = prompt.HoldDuration
 	if required > 0 then
-		local held = if hold and hold.prompt == prompt then os.clock() - hold.time else -1
+		local held = if hold and hold.prompt == prompt then (hold.ended or os.clock()) - hold.time else -1
 		if held < required - StealConfig.holdTolerance then
 			Analytics.suspicious(player, "EarlyGrab", string.format("held %.2fs of %.2fs", held, required))
 			return
@@ -530,10 +532,12 @@ local function attachPrompt(stall: Stall, slot: number, uid: string, itemId: str
 			})
 		end
 	end)
+	-- Roblox fires HoldEnded just BEFORE Triggered when a hold completes, so keep
+	-- the record and stamp the end time; an early release simply never triggers.
 	prompt.PromptButtonHoldEnded:Connect(function(player)
 		local hold = holds[player]
-		if hold and hold.prompt == prompt then
-			holds[player] = nil
+		if hold and hold.prompt == prompt and hold.ended == nil then
+			hold.ended = os.clock()
 		end
 	end)
 	prompt.Triggered:Connect(function(player)
