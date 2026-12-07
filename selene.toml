@@ -1,0 +1,5 @@
+std = "roblox"
+exclude = ["src/server/Packages/*"]
+
+[lints]
+# Lune test files and pure modules use `require("./x")` style paths; that is fine.
